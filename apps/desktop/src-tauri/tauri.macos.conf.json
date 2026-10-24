@@ -1,0 +1,32 @@
+{
+  "bundle": {
+    "resources": {
+      "bundled/*": "bundled/",
+      "service/*": "service/",
+      "../../../LICENSE": "LICENSE",
+      "../../../NOTICE": "NOTICE"
+    }
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PAW",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 640,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 18 },
+        "transparent": false,
+        "shadow": true,
+        "visible": false,
+        "center": true
+      }
+    ]
+  }
+}

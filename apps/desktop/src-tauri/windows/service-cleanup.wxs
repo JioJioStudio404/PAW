@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ⭐ MSI 卸载时连同系统组件(Windows 服务)一起卸掉。
+
+  MSI 按全机安装(perMachine),卸载本来就以管理员权限运行 ⇒ 用「延迟执行、不模拟用户」的自定义动作
+  以系统身份运行随包的 jiojiopaw-svc-uninstall.exe(停服务、删服务、整删 %ProgramData%\JioJioPAW),
+  不额外弹 UAC。只在真卸载时跑(REMOVE="ALL" 且不是被新版本升级替换);卸载器自己对「没装服务」
+  是无害的(尽力而为);失败不挡卸载(Return="ignore")。
+
+  WiX 只链接被引用到的片段:tauri.windows.conf.json 的 componentRefs 引用下面这个组件,
+  于是整个片段(含自定义动作与执行顺序)一起进入安装包。
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="JjpRemoveSystemComponent"
+                  Directory="INSTALLDIR"
+                  ExeCommand="&quot;[INSTALLDIR]service\jiojiopaw-svc-uninstall.exe&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="JjpRemoveSystemComponent" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+    </InstallExecuteSequence>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="JjpSystemComponentCleanup" Guid="*">
+        <RegistryValue Root="HKLM" Key="Software\JioJioStudio\JioJio PAW\SystemComponentCleanup"
+                       Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

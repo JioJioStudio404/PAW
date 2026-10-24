@@ -1,0 +1,13 @@
+[package]
+name = "jiojiopaw-core-ffi"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false  # internal workspace crate, never published (lets cargo-deny allow path-dep wildcards)
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+jiojiopaw-core = { path = "../core", features = ["uniffi"] }
+uniffi = "0.28"

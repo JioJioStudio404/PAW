@@ -1,0 +1,10 @@
+{
+  "name": "@jiojiopaw/shared",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "version": "1.25.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  }
+}

@@ -1,0 +1,22 @@
+[
+  ["clash-verge/v2.5.6", "clash-verge"],
+  ["clash-verge/1.6.0", "clash-verge"],
+  ["clash-verge", "clash-verge"],
+  ["Clash-Verge/v2.0.0", "clash-verge"],
+  ["mihomo.party/v2.0.3 (clash.meta)", "clash-party"],
+  ["mihomo-party/1.8.1", "clash-party"],
+  ["FlClash/v0.8.98 clash-verge Platform/windows", "flclash"],
+  ["Flclash/0.8.92", "flclash"],
+  ["Shadowrocket/3.0.0", "shadowrocket"],
+  ["Shadowrocket/3082 CFNetwork/3826.600.41 Darwin/24.6.0", "shadowrocket"],
+  ["Shadowrocket", "shadowrocket"],
+  ["ClashMetaForAndroid/2.11.13.Meta", "clash-meta-android"],
+  ["ClashMetaForAndroid", "clash-meta-android"],
+  ["  clash-verge/v2.5.6  ", "clash-verge"],
+  ["clash-verge-fork/1.0", null],
+  ["MyClient/1.0", null],
+  ["v2rayN/7.0", null],
+  ["my-custom-ua/1", null],
+  ["constructor", null],
+  ["", null]
+]

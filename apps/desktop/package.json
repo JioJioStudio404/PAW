@@ -1,0 +1,47 @@
+{
+  "name": "@jiojiopaw/desktop",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "version": "1.25.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "copy-shared": "node -e \"const fs=require('fs');const p=require('path');const src=p.resolve(__dirname,'../../packages/shared/src/index.js');const dst=p.resolve(__dirname,'src/_shared/index.js');fs.mkdirSync(p.dirname(dst),{recursive:true});fs.copyFileSync(src,dst);console.log('copied',src,'->',dst)\"",
+    "copy-flags": "node -e \"const fs=require('fs'),p=require('path');const s=p.resolve(__dirname,'node_modules/flag-icons/flags/4x3');const d=p.resolve(__dirname,'src/assets/flags');if(!fs.existsSync(s)){console.log('flag-icons not installed; keeping vendored flags in',d);process.exit(0)}fs.mkdirSync(d,{recursive:true});let n=0;for(const f of fs.readdirSync(s)){if(f.endsWith('.svg')){fs.copyFileSync(p.join(s,f),p.join(d,f));n++}}console.log('copied',n,'flags ->',d)\"",
+    "copy-sortable": "node -e \"const fs=require('fs'),p=require('path');const s=p.resolve(__dirname,'node_modules/sortablejs/modular/sortable.esm.js');const d=p.resolve(__dirname,'src/vendor/sortable.esm.js');if(fs.existsSync(d)&&fs.readFileSync(d,'utf8').includes('PAW 本地补丁')){console.error('refusing to overwrite',d,'- it carries the PAW patch; re-apply the patch to the new upstream file by hand');process.exit(1)}if(!fs.existsSync(s)){console.log('sortablejs not installed; keeping vendored copy at',d);process.exit(0)}fs.mkdirSync(p.dirname(d),{recursive:true});fs.copyFileSync(s,d);console.log('copied sortable.esm.js ->',d)\"",
+    "fetch-uwp-tool": "node ../../packages/scripts/fetch-uwp-tool.js",
+    "fetch-uwp-tool:required": "node ../../packages/scripts/fetch-uwp-tool.js --require",
+    "build:editor": "node -e \"const fs=require('fs');if(!fs.existsSync('node_modules/@codemirror/state')){console.log('@codemirror not installed; keeping vendored codemirror.esm.js');process.exit(0)}const {execSync}=require('child_process');execSync('esbuild src/vendor/codemirror.entry.js --bundle --format=esm --minify --legal-comments=none --outfile=src/vendor/codemirror.esm.js',{stdio:'inherit'})\"",
+    "build:tokens": "cd ../.. && pnpm exec style-dictionary build --config packages/tokens/config.js",
+    "build:css": "pnpm run copy-shared && pnpm run build:editor && pnpm run build:tokens && tailwindcss -i src/styles.css -o src/tailwind.css --minify",
+    "dev:css": "pnpm run copy-shared && pnpm run build:editor && pnpm run build:tokens && tailwindcss -i src/styles.css -o src/tailwind.css --watch",
+    "prepare:bundle": "node ../../packages/scripts/prepare-bundle.js",
+    "prepare:bundle:full": "node ../../packages/scripts/prepare-bundle.js --flavor full",
+    "prepare:bundle:lite": "node ../../packages/scripts/prepare-bundle.js --flavor lite",
+    "prepare:bundle:portable": "node ../../packages/scripts/prepare-bundle.js --flavor portable",
+    "prepare:bundle:dev": "node ../../packages/scripts/prepare-bundle.js --flavor full --allow-missing",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "typecheck": "tsc -p jsconfig.json --noEmit",
+    "fetch-bundled-assets": "node ../../packages/scripts/fetch-bundled-assets.js",
+    "fetch-bundled-assets:required": "node ../../packages/scripts/fetch-bundled-assets.js --require",
+    "update-bundled-assets": "node ../../packages/scripts/fetch-bundled-assets.js --update"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.2",
+    "@codemirror/commands": "^6.10.3",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-yaml": "^6.1.3",
+    "@codemirror/language": "^6.12.3",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.43.0",
+    "@jiojiopaw/shared": "workspace:*",
+    "@tauri-apps/plugin-autostart": "2.5.1",
+    "flag-icons": "^7.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.1",
+    "eslint": "10.4.0",
+    "sortablejs": "^1.15.7"
+  }
+}

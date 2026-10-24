@@ -1,0 +1,83 @@
+{
+  "generatedAt": "2026-09-27",
+  "core": {
+    "repo": "MetaCubeX/mihomo",
+    "tag": "v1.19.31",
+    "platforms": {
+      "windows-amd64": {
+        "asset": "mihomo-windows-amd64-v1-v1.19.31.zip",
+        "archive": {
+          "sha256": "d89c9bd746e8aacff89b2edf674813e25e8bd2dc565f4e12dc3b4526dd2b3177",
+          "bytes": 22460787
+        },
+        "binary": {
+          "sha256": "9f2ad8968022eae9b972c01a87de1a4dc19c949834db899d732bc0129b103478",
+          "bytes": 61105152
+        }
+      },
+      "windows-arm64": {
+        "asset": "mihomo-windows-arm64-v1.19.31.zip",
+        "archive": {
+          "sha256": "68659624a38ae1dbc4e1b92f45d4dc75da0eaedd4d732b0a6f01a308da945792",
+          "bytes": 20136226
+        },
+        "binary": {
+          "sha256": "4c63f401f013896a75fd9048878ea8340f0dcde7b84fbdc5397325691f0a4355",
+          "bytes": 55731200
+        }
+      },
+      "darwin-amd64": {
+        "asset": "mihomo-darwin-amd64-v1-v1.19.31.gz",
+        "archive": {
+          "sha256": "b914c5a1713807202f3319eacef8c33afecb0adc5cf232d7b7ba3713186fe2ba",
+          "bytes": 22244324
+        },
+        "binary": {
+          "sha256": "a039858aad20b9a253dec3449e20b3008781f96107674061a344547f572df996",
+          "bytes": 60718016
+        }
+      },
+      "darwin-arm64": {
+        "asset": "mihomo-darwin-arm64-v1.19.31.gz",
+        "archive": {
+          "sha256": "d131f44b3deb2a8356f7ac75048ad67a10d53243323951c4f3cda7b672922963",
+          "bytes": 20701178
+        },
+        "binary": {
+          "sha256": "fae1f37e28ee53fcf5be7a8bb121099db1fe442e44205734ed49c62579364090",
+          "bytes": 56588610
+        }
+      },
+      "linux-amd64": {
+        "asset": "mihomo-linux-amd64-v1-v1.19.31.gz",
+        "archive": {
+          "sha256": "d4304c546c3cddcb6fafd4b4fddb0ba1a95ffa36606fda56d75db2e59ad24114",
+          "bytes": 22821828
+        },
+        "binary": {
+          "sha256": "12d97b7b7fa22cb4456e62c6e35db4be952dbb1c53eacaa9ef437c95d5068a9d",
+          "bytes": 61886590
+        }
+      },
+      "linux-arm64": {
+        "asset": "mihomo-linux-arm64-v1.19.31.gz",
+        "archive": {
+          "sha256": "9e0f11afbf38426b8bd88fdc594678f8161c57eccb4e1b77acb12b493904f1d4",
+          "bytes": 20757911
+        },
+        "binary": {
+          "sha256": "1b315bc038d05f84ee86d232f3c3d2b020b5044e9b971bb8fe215b6e6a2148f3",
+          "bytes": 57278590
+        }
+      }
+    }
+  },
+  "geo": {
+    "repo": "MetaCubeX/meta-rules-dat",
+    "tag": "latest",
+    "assets": {
+      "geoip.metadb": "Country.mmdb",
+      "GeoSite.dat": "geosite.dat"
+    }
+  }
+}

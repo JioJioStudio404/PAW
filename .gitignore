@@ -1,0 +1,105 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Legacy: core/ was the old monolithic core_manager — now replaced by src-tauri/src/core/
+# (kept here as a reminder; remove if no longer needed)
+# Runtime generated
+run_config.yaml
+*.db
+# Environment files (common leak source)
+.env
+.env.local
+.env.*.local
+*.env
+# CircleCI 个人 API Token(*.env 已覆盖,此处显式冗余以防误提交;模板 *.example 不忽略)
+.circleci/token.env
+
+# Rust build artifacts
+target/
+
+# OS specific files
+Thumbs.db
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+
+# 随包分发的第三方产物(条目 33)—— 构建期由 packages/scripts/ 下的两个取件脚本
+# 下载并校验后写入,**不进版本库**:它们合计约 60 MB,且真相源是 lockfile 里的哈希,
+# 不是仓库里的副本。`.exe` 已被上面的规则盖住,Geo 两个数据文件需要单列。
+apps/desktop/src-tauri/bundled/*
+!apps/desktop/src-tauri/bundled/.gitkeep
+
+# Tauri build output
+apps/desktop/src-tauri/target/
+
+# Generated: @jiojiopaw/shared copied for import maps
+apps/desktop/src/_shared/
+
+# Generated: Tailwind output. Every consumer rebuilds it — `tauri dev` via
+# beforeDevCommand (dev:css, --watch), `tauri build` via beforeBuildCommand
+# (build:css, --minify), and CI runs build:css explicitly. Tracking it only
+# produced a 5000-line phantom diff every time dev was run, because the watch
+# build is not minified. If you ever add a path that packages `apps/desktop/src`
+# WITHOUT going through `tauri build`, that path must run build:css first.
+apps/desktop/src/tailwind.css
+
+# Installer files (should not be in repo)
+rustup-init.exe
+
+# Qoder/CatPaw IDE settings
+.qoder/
+
+# Security sensitive files - NEVER commit these
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*.keystore
+*.crt
+*.cer
+*.der
+
+.claude/
+
+# Mobile build artifacts
+crates/core/target/
+android/app/src/main/jniLibs/
+android/app/build/
+android/.gradle/
+ios/Sources/UniFFI/
+ios/JioJioPawCore.xcframework/
+android/app/src/main/res/values/app_colors.xml
+android/app/src/main/res/values/app_dimens.xml
+android/app/src/main/java/com/jiojiopaw/ui/theme/AppTokens.kt
+ios/Sources/DesignSystem/AppTokens.swift
+
+
+# Python bytecode caches (scripts/sub-compat-ab)
+__pycache__/
+*.pyc

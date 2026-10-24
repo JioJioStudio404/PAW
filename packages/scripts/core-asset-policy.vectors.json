@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "name": "windows amd64 prefers explicit v1 regardless of API order",
+      "platform": "windows-amd64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-windows-amd64-v1.19.29.zip",
+        "mihomo-windows-amd64-v3-v1.19.29.zip",
+        "mihomo-windows-amd64-compatible-v1.19.29.zip",
+        "mihomo-windows-amd64-v1-go124-v1.19.29.zip",
+        "mihomo-windows-amd64-v1-v1.19.29.zip"
+      ],
+      "expected": "mihomo-windows-amd64-v1-v1.19.29.zip"
+    },
+    {
+      "name": "linux amd64 accepts only the exact legacy compatible alias when v1 is absent",
+      "platform": "linux-amd64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-linux-amd64-v3-v1.19.29.gz",
+        "mihomo-linux-amd64-compatible-v1.19.29.gz",
+        "mihomo-linux-amd64-v1-go124-v1.19.29.gz"
+      ],
+      "expected": "mihomo-linux-amd64-compatible-v1.19.29.gz"
+    },
+    {
+      "name": "darwin amd64 rejects unsuffixed v2 v3 and go compatibility variants",
+      "platform": "darwin-amd64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-darwin-amd64-v1.19.29.gz",
+        "mihomo-darwin-amd64-v2-v1.19.29.gz",
+        "mihomo-darwin-amd64-v3-v1.19.29.gz",
+        "mihomo-darwin-amd64-v1-go123-v1.19.29.gz"
+      ],
+      "expected": null
+    },
+    {
+      "name": "windows arm64 selects the exact unsuffixed architecture asset",
+      "platform": "windows-arm64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-windows-arm64-v8-v1.19.29.zip",
+        "mihomo-windows-arm64-v1.19.29.zip",
+        "mihomo-windows-amd64-v1-v1.19.29.zip"
+      ],
+      "expected": "mihomo-windows-arm64-v1.19.29.zip"
+    },
+    {
+      "name": "linux arm64 does not accept an asset from another release tag",
+      "platform": "linux-arm64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-linux-arm64-v1.19.28.gz",
+        "mihomo-linux-arm64-v8-v1.19.29.gz"
+      ],
+      "expected": null
+    },
+    {
+      "name": "freebsd amd64 uses the same explicit v1 policy",
+      "platform": "freebsd-amd64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-freebsd-amd64-compatible-v1.19.29.gz",
+        "mihomo-freebsd-amd64-v1-v1.19.29.gz"
+      ],
+      "expected": "mihomo-freebsd-amd64-v1-v1.19.29.gz"
+    },
+    {
+      "name": "amd64 v1 go compatibility build is never a microarchitecture fallback",
+      "platform": "linux-amd64",
+      "tag": "v1.19.29",
+      "assets": [
+        "mihomo-linux-amd64-v1-go120-v1.19.29.gz"
+      ],
+      "expected": null
+    }
+  ]
+}

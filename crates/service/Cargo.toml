@@ -1,0 +1,82 @@
+[package]
+name = "jiojiopaw-service"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false    # internal workspace crate, never published (lets cargo-deny allow path-dep wildcards)
+autobins = false   # 显式声明 3 个 [[bin]](名称含连字符,非文件名自动派生)
+
+# 【新·服务独占】P1a 阶段仅纯逻辑模块(状态机 / 版本协商 / 信任根 pin),全部跨平台可编、
+# `cargo test` 可证(S8 (a) 层)。OS 绑定层(security/ipc/install/core::{spawn,job}、3 个 [[bin]]、
+# windows-sys 依赖)属 P1b(真机门),届时按 §二 目录树展开 state/、core/ 等目录模块。
+# 见 Docs/客户端/59 §四(S2)/§八(S9,D9)。
+[lib]
+crate-type = ["rlib"]
+
+# —— P1b.11 三个 [[bin]](windows-only 实体;非 win 平台 main 仅打印后退出·见各 bin cfg)——
+[[bin]]
+name = "jiojiopaw-service"          # SYSTEM 守护(SCM AutoStart/LocalSystem)
+path = "src/bin/service.rs"
+
+[[bin]]
+name = "jiojiopaw-svc-install"      # 提权安装器(捕获 SID + provision + CreateService)
+path = "src/bin/svc_install.rs"
+
+[[bin]]
+name = "jiojiopaw-svc-uninstall"    # 提权卸载器(stop_and_delete + 整删 ServiceCore)
+path = "src/bin/svc_uninstall.rs"
+
+[[bin]]
+name = "jiojiopaw-svc-selftest"     # V-α 真机验收客户端(§十①②:签名/重放/SID 探针)
+path = "src/bin/svc_selftest.rs"
+
+[dependencies]
+jiojiopaw-service-proto = { path = "../service-proto" }  # 共享线契约:状态镜像 wire 类型 + 版本常量
+jiojiopaw-core = { path = "../core" }                    # 复用 sanitizer / control_plane / tun / geo_assets(§四B)
+serde      = { version = "1", features = ["derive"] }
+serde_json = "1"                                          # service-state.json / trust.json
+serde_yaml = { package = "serde_yaml_ng", version = "0.10" }  # run_config YAML 净化(FIX C·与 core 同型)
+sha2       = "0.10"                                       # D9 核心 sha256 pin
+thiserror  = "1"
+minisign-verify = "0.2"                                   # D9 可选验签层(hash+sig 双证);纯 Rust,无 C 依赖
+
+# —— P1b (b) 层 OS 绑定依赖(windows-only;版本对齐 src-tauri/Cargo.toml:75 windows-sys 0.59)——
+# 仅 windows target 拉入实体;非 win 平台整段缺席(配合 security.rs 模块级 #[cfg(windows)] 网关)。
+# windows-service(SCM 生命周期)/ rand(ipc.key 32B 随机)在其消费步(P1b.10 / P1b.6)按需追加。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",                # HANDLE/GetLastError/CloseHandle/INVALID_HANDLE_VALUE
+    "Win32_Globalization",             # CompareStringOrdinal:UTF-16 canonical-root containment
+    "Win32_Security",                  # SID/Token/DACL 结构 + CreateWellKnownSid/GetTokenInformation/RevertToSelf/OpenThreadToken
+    "Win32_Security_Authorization",    # SetEntriesInAclW/EXPLICIT_ACCESS_W/TRUSTEE_W/SetNamedSecurityInfoW/SE_FILE_OBJECT
+    "Win32_Storage_FileSystem",        # CreateFileW/CreateNamedPipeW/PIPE_* 常量/GENERIC_*/WRITE_DAC
+    "Win32_System_Pipes",              # ConnectNamedPipe/ImpersonateNamedPipeClient/GetNamedPipeClientProcessId/PIPE_REJECT_REMOTE_CLIENTS
+    "Win32_System_IO",                 # OVERLAPPED(ReadFile/WriteFile/ConnectNamedPipe 签名引用之,须此 feature 方暴露)
+    "Win32_System_Threading",          # GetCurrentThread/CreateProcessW
+    "Win32_System_JobObjects",         # CreateJobObjectW/AssignProcessToJobObject/JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    "Win32_System_Memory",             # LocalFree/LocalAlloc(ACL 缓冲释放)
+    "Win32_System_SystemServices",     # SECURITY_DESCRIPTOR_REVISION 等常量
+    "Win32_System_Services",           # SCM:OpenSCManager/CreateService/Start/Delete + 守护 ctrl dispatcher
+    "Win32_System_RemoteDesktop",      # WTSQuerySessionInformationW(当前会话的登录用户)
+    "Win32_System_SystemInformation",  # GetSystemDirectoryW(netsh 的绝对路径)
+    "Win32_NetworkManagement_IpHelper",# GetAdaptersAddresses:验证 service-owned TUN 适配器真实运行
+    "Win32_NetworkManagement_Ndis",   # IfOperStatusUp
+    "Win32_Networking_WinSock",       # AF_INET / sockaddr family
+] }
+hex = "0.4"                                                # secure_ingest streaming SHA-256 encoding
+rand = { version = "0.10.1", features = ["thread_rng"] }  # security::secret ipc.key 32B 随机(对齐 src-tauri:42)
+
+# —— macOS 常驻服务的 (b) 层 OS 绑定依赖 ——
+# libc:getpeereid / LOCAL_PEERPID / O_NOFOLLOW_ANY / fchown / getifaddrs / kill;
+# rand / hex:与 Windows 同一份 ipc.key 生成与 SHA-256 编码(`security::key_codec`、`secure_ingest_mac`)。
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+hex = "0.4"
+rand = { version = "0.10.1", features = ["thread_rng"] }
+
+[dev-dependencies]
+tempfile = "3"   # trust.rs 文件哈希/加载测试用临时文件
+
+[lints]
+workspace = true   # 吃 workspace 九层 deny(特权代码不逃逸安全 lint;unsafe FFI 尤需)
+

@@ -1,0 +1,1265 @@
+# ============================================================
+#  PAW — CircleCI 流水线
+#  最初从 GitHub Actions `.github/workflows/security.yml` 忠实移植而来
+#  (GitHub 私有仓 Actions 额度用尽后迁至 circleci.com·付费账号)。
+#  2026-09-27 起 `.github/workflows/` 已全部删除,发版链也在本文件。
+#
+#  设计原则:命令逐条对齐 security.yml,保证首跑即绿;凡 GitHub 上
+#  已绿的门禁,这里以相同工作目录 + 相同命令复现。
+#
+#  平台矩阵(2026-07-26 实测修正):本文件早先声称「crates/service 是 Windows-only，
+#  无法在 Linux 上编译测试」—— 这是**未经验证的断言，且不成立**。pipeline #70 的
+#  探测步骤实测:该 crate 在 Linux 上编译通过、122 个测试里 121 通过。唯一失败的
+#  `paths::tests::layout_is_under_brand_root` 跟平台能力无关,只是测试自己把路径分隔符
+#  写死成了 `\`。真正的 windows 面(命名管道 / SCM / DACL)均在 `#[cfg(windows)]` 后,
+#  纯逻辑层(state / core_supervisor / sanitize / trust / update_core)无任何门。
+#  故 service 的纯逻辑测试自本次起进 CI 硬门—— 本机 Windows 跑不了桌面 cargo test,
+#  这一块以往是完全的盲区。仅需真实 SCM/管道的部分仍留给真机 / 未来 Windows executor。
+# ============================================================
+version: 2.1
+
+# ------------------------------------------------------------
+#  发版:`v*` 标签走 `release` workflow(签名 + 建 GitHub draft);
+#  `release-rehearsal` 由 API 带 release_rehearsal=true 触发,三端出包 + 一次性密钥签名验签,
+#  **不挂任何 context、不上传**。GitHub Actions 的 release.yml 已删,此处是唯一发版链。
+#  触发彩排:node .circleci/ci.mjs rehearse [branch]
+#  只出 Windows:node .circleci/ci.mjs rehearse [branch] --windows(rehearsal_windows_only=true:
+#  校验 → Geo 快照 → Windows 构建,不跑 macOS / Linux 与签名;安装包从 release-build-windows 的产物取)
+# ------------------------------------------------------------
+parameters:
+  release_rehearsal:
+    type: boolean
+    default: false
+  rehearsal_windows_only:
+    type: boolean
+    default: false
+
+# ------------------------------------------------------------
+#  执行器:Rust + Node 同镜像(cimg/rust 的 -node 变体)
+#  rust-version=1.92(Cargo.toml MSRV)→ 固定 1.92-node 保证可复现且满足 MSRV。
+#  cimg 镜像自带无密码 sudo,可 apt-get 安装 Tauri 的 webkit 依赖。
+# ------------------------------------------------------------
+executors:
+  rust-node:
+    docker:
+      - image: cimg/rust:1.92-node
+    resource_class: large # 4 vCPU / 8GB — Rust 编译偏重
+    working_directory: ~/repo
+
+# ------------------------------------------------------------
+#  可复用命令片段
+# ------------------------------------------------------------
+commands:
+  install_webkit:
+    description: 安装 Tauri / Linux 系统依赖(clippy 与 release build 都要编译到)
+    steps:
+      - run:
+          name: apt-get webkit deps
+          command: |
+            # 软件源偶发 5xx(镜像自带的 launchpad git-core PPA 曾返回 503,整步失败)⇒ update 最多试 3 次
+            for i in 1 2 3; do sudo apt-get update && break; echo "apt-get update failed (attempt $i)"; sleep 20; done
+            sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+  setup_pnpm:
+    description: 用 corepack 激活与 packageManager 一致的 pnpm 版本
+    steps:
+      - run:
+          name: activate pnpm@10.12.1
+          command: |
+            # cimg 以非 root 的 circleci 用户运行,corepack enable 要往 /usr/local/bin
+            # 建 shim(root 所有)→ 必须 sudo,否则 EACCES。
+            sudo corepack enable
+            # 非交互环境关掉下载提示,避免卡住。
+            # npm 注册表偶发对 CI 出口回 503 ⇒ 重试几次(都失败才算失败)。
+            for i in 1 2 3 4; do COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare pnpm@10.12.1 --activate && break; [ "$i" -lt 4 ] || exit 1; echo "corepack prepare failed (attempt $i)"; sleep 30; done
+            pnpm config set store-dir ~/.pnpm-store
+
+  # clippy(debug 产物)与 build-and-test(release 产物)以前共用一个 key ——
+  #  谁先存谁赢,另一个每次都恢复到一份没用的 target。按用途分开。
+  restore_cargo_cache:
+    parameters:
+      prefix:
+        type: string
+    steps:
+      - restore_cache:
+          keys:
+            - cargo-<< parameters.prefix >>-v2-{{ checksum "Cargo.lock" }}
+            - cargo-<< parameters.prefix >>-v2-
+  save_cargo_cache:
+    parameters:
+      prefix:
+        type: string
+    steps:
+      - save_cache:
+          key: cargo-<< parameters.prefix >>-v2-{{ checksum "Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - target # 单一 workspace target 在仓库根
+
+  restore_pnpm_cache:
+    steps:
+      - restore_cache:
+          keys:
+            - pnpm-v1-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v1-
+  save_pnpm_cache:
+    steps:
+      - save_cache:
+          key: pnpm-v1-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - ~/.pnpm-store
+
+  # cargo-audit / cargo-deny 以前缓存在固定 key 下,而安装逻辑是「有就不装」
+  #  ⇒ 工具版本永远停在第一次缓存的那一版(漏洞库格式一变就会坏在最需要它的时候)。
+  #  key 按 ISO 周滚动:每周至少重装一次最新版。
+  tool_cache_week:
+    steps:
+      - run:
+          name: 工具缓存周次
+          command: date -u +%G-W%V > /tmp/tool-cache-week
+
+  # 发版三端里 macOS / Linux 共用的工具链(Windows 用 PowerShell 另写,见 release-build-windows)。
+  # Rust 钉 1.92(= MSRV = Linux CI 镜像);Node 24 从 nodejs.org 取并按官方 SHASUMS256 校验;
+  # pnpm 与 packageManager 一致。
+  install_release_toolchain_unix:
+    parameters:
+      node_platform:
+        type: enum
+        enum: [linux-x64, darwin-arm64]
+    steps:
+      - run:
+          name: Rust 1.92
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.92.0 --profile minimal
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
+      - run:
+          name: Node 24(SHASUMS256 校验)
+          command: |
+            set -euo pipefail
+            base=https://nodejs.org/dist/latest-v24.x
+            tmp="$(mktemp -d)"
+            curl --fail --location --proto '=https' --tlsv1.2 -sS "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
+            name="$(grep -oE 'node-v24\.[0-9]+\.[0-9]+-<< parameters.node_platform >>\.tar\.gz' "$tmp/SHASUMS256.txt" | head -n1)"
+            test -n "$name"
+            curl --fail --location --proto '=https' --tlsv1.2 -sS "$base/$name" -o "$tmp/$name"
+            (cd "$tmp" && grep " $name\$" SHASUMS256.txt | shasum -a 256 --check -)
+            mkdir -p "$HOME/node24"
+            tar -xzf "$tmp/$name" -C "$HOME/node24" --strip-components=1
+            echo 'export PATH="$HOME/node24/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: pnpm@10.12.1
+          command: |
+            # 先升级 corepack 再 enable(旧 corepack 里的 npm 签名公钥已轮换,见 macos-bundle 的注释)。
+            npm install -g corepack@latest
+            corepack enable
+            # npm 注册表偶发对 CI 出口回 503 ⇒ 重试几次(都失败才算失败)。
+            for i in 1 2 3 4; do COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare pnpm@10.12.1 --activate && break; [ "$i" -lt 4 ] || exit 1; echo "corepack prepare failed (attempt $i)"; sleep 30; done
+            node --version
+            pnpm --version
+
+# ------------------------------------------------------------
+#  Jobs
+# ------------------------------------------------------------
+jobs:
+  # —— Rust 格式检查(security.yml Job 4)——
+  rust-fmt:
+    executor: rust-node
+    steps:
+      - checkout
+      - run:
+          name: cargo fmt --check
+          working_directory: apps/desktop/src-tauri
+          command: |
+            rustup component add rustfmt
+            cargo fmt --all -- --check
+
+  # —— Rust clippy 安全 lint(security.yml Job 3)——
+  #  逐条对齐:同工作目录、同 -W 列表。lint 策略已把 shadow_reuse / unused_async
+  #  在桌面 [lints] 降级为 allow,故不在下方强制列表内。
+  rust-clippy:
+    executor: rust-node
+    steps:
+      - checkout
+      - install_webkit
+      - restore_cargo_cache:
+          prefix: clippy
+      - run:
+          name: clippy (security lints)
+          working_directory: apps/desktop/src-tauri
+          command: |
+            rustup component add clippy
+            cargo clippy --all-targets -- -D warnings \
+              -W clippy::indexing_slicing \
+              -W clippy::cast_possible_truncation \
+              -W clippy::cast_possible_wrap \
+              -W clippy::cast_sign_loss \
+              -W clippy::default_trait_access \
+              -W clippy::filetype_is_file \
+              -W clippy::large_include_file \
+              -W clippy::implicit_clone \
+              -W clippy::unnecessary_safety_comment \
+              -W clippy::todo
+      # The step above runs in the desktop crate dir WITHOUT -p/--workspace, so
+      # cargo lints only that one package — jiojiopaw-core (the pure core every "纯核化"
+      # subsystem lands in) was never linted here.
+      - run:
+          name: clippy (pure core crate)
+          command: cargo clippy -p jiojiopaw-core --all-targets -- -D warnings
+      # 旧注释用「crates/service 是 Windows-only」为由避开 --workspace。该前提已被
+      # pipeline #70 证伪(见文件头)。曾担心 Linux 下 `#[cfg(windows)]` 整块不参与编译
+      # 会露出仅在该平台成立的 unused_imports / dead_code—— pipeline #72 的探测实测
+      # exit 0、无告警，故同样转为硬门。
+      - run:
+          name: clippy (service crate 纯逻辑层)
+          command: cargo clippy -p jiojiopaw-service --all-targets -- -D warnings
+      # 服务的线契约与 GUI 侧客户端。库代码经依赖链已被 lint,但它们自己的
+      # 测试代码与 --all-targets 从来没进过 CI。
+      - run:
+          name: clippy (service-proto / service-client)
+          command: cargo clippy -p jiojiopaw-service-proto -p jiojiopaw-service-client --all-targets -- -D warnings
+      - save_cargo_cache:
+          prefix: clippy
+
+  # —— Rust 依赖漏洞扫描(security.yml Job 1)——
+  #  在 workspace 根跑(Cargo.lock 在根)。
+  rust-audit:
+    executor: rust-node
+    steps:
+      - checkout
+      - tool_cache_week
+      - restore_cache:
+          keys:
+            - cargo-audit-v2-{{ checksum "/tmp/tool-cache-week" }}
+      - run:
+          name: cargo audit
+          command: |
+            command -v cargo-audit >/dev/null 2>&1 || cargo install cargo-audit --locked
+            cargo audit
+      - save_cache:
+          key: cargo-audit-v2-{{ checksum "/tmp/tool-cache-week" }}
+          paths:
+            - ~/.cargo/bin
+
+  # —— cargo-deny 许可证 / 重复 crate / 来源(security.yml Job 2)——
+  #  deny.toml 在仓库根自动发现;manifest 指向 desktop 成员解析整个 workspace。
+  cargo-deny:
+    executor: rust-node
+    steps:
+      - checkout
+      - tool_cache_week
+      - restore_cache:
+          keys:
+            - cargo-deny-v2-{{ checksum "/tmp/tool-cache-week" }}
+      - run:
+          name: cargo deny check
+          command: |
+            command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --locked
+            cargo deny --manifest-path apps/desktop/src-tauri/Cargo.toml check
+      - save_cache:
+          key: cargo-deny-v2-{{ checksum "/tmp/tool-cache-week" }}
+          paths:
+            - ~/.cargo/bin
+
+  # —— 前端依赖漏洞扫描(security.yml Job 5)——
+  #  npm 退役了 legacy audit 端点(410),那是 registry 停摆不是漏洞,不硬失败。
+  frontend-audit:
+    executor: rust-node
+    steps:
+      - checkout
+      - setup_pnpm
+      - restore_pnpm_cache
+      - run:
+          name: pnpm install
+          command: pnpm install --frozen-lockfile
+      - save_pnpm_cache
+      - run:
+          name: pnpm audit (prod, moderate+; tolerate 410)
+          command: |
+            set +e
+            OUT="$(pnpm audit --prod --audit-level=moderate 2>&1)"
+            CODE=$?
+            echo "$OUT"
+            if [ "$CODE" -ne 0 ] && echo "$OUT" | grep -qiE "endpoint is being retired|responded with 410"; then
+              echo "npm audit 端点已退役(410)—— 不因 registry 停摆而失败。"
+              exit 0
+            fi
+            exit "$CODE"
+
+  # —— 构建验证 + 全量测试(security.yml Job 10)——
+  #  这是最关键的门:prism/config 的 Rust 测试在这里跑(本机 Windows
+  #  因 WebView2 无法跑桌面 cargo test,Linux CI 正好补上)。
+  build-and-test:
+    executor: rust-node
+    resource_class: xlarge # release + LTO 编译很重,给 8 vCPU / 16GB
+    steps:
+      - checkout
+      - install_webkit
+      - setup_pnpm
+      - restore_pnpm_cache
+      - restore_cargo_cache:
+          prefix: build
+      - run:
+          name: pnpm install
+          command: pnpm install --frozen-lockfile
+      - save_pnpm_cache
+      # 共享底座 rust-source.js 的自测,**排在全部消费者之前**。
+      # 10 个守卫共用它;底座一错,它们会一起静默失效而看起来全都正常。
+      # 以前它没有任何直接自测,于是 D1(抹掉紧挨着的生产函数)与 D2(raw string
+      # 让整个测试模块留在生产语料里)在全部自测都绿的情况下一直存在。
+      - run:
+          name: 共享底座 rust-source 自测
+          command: pnpm check:rust-source
+      - run:
+          name: i18n 完整性
+          command: pnpm check:i18n
+      # 同一张表的**反方向**。`check:i18n` 问「代码引用了、表里有没有」——
+      # 少了会在界面上渲染出原始键名,肉眼可见。这条问「表里有、还有没有人用」——
+      # 这个方向**没有任何可见症状**,于是它可以静默地烂很多年:2026-08-07 实测
+      # 1088 个键里 386 个零引用,大头是简化时删掉的三张页面。三条判据:
+      # 死页面前缀不得存在 / 孤儿数不得超基线 / en 与 zh 键集必须相同。
+      - run:
+          name: i18n 孤儿键与死页面前缀
+          command: pnpm check:i18n-orphans
+      # 审计总结出的守卫范式。审计最重要的产出不是某个 bug，而是一个**模式**:「写对了，
+      # 但没接到生产路径上」—— 12 个实例。最具代表性的那个:`update_tun_in_yaml` 被重构删掉调用
+      # 点后，21 个单测继续刷绿了数月，而 TUN 一直少注入 `dns-hijack`—— 那是一个带标题的
+      # 防 DNS 泄露补丁。`clippy -D warnings` 抱不住这类:库 crate 里的 `pub` 项在 rustc 看来永远
+      # 是「可达」的。本步就是堵那个盲区—— 纯文本扫描，无依赖，秒级。
+      - run:
+          name: 策略函数生产调用点
+          command: pnpm check:orphans
+      # geo 资产清单共识。清单曾在六处各写一遍且互不一致，
+      # 后果是真正在用的 MMDB 三周无人更新而设置页显示「已最新」（§6.1）。本步把
+      # crates/core 的清单常量作为唯一真相，对账 bundle lock / pack-portable.ps1 / updater.rs。
+      - run:
+          name: geo 资产清单共识
+          command: pnpm check:geo-manifest
+      # 另外三条断言。它们曾被记为「✅ 已完成」，而 2026-07-27 的复核实测
+      # 一条都不存在。它们防的回归已经真实发生过一次：`1206dce` 删掉了
+      # TUN 最小可用集的生产调用点，于是 `8b14ffc` 那个带标题的防 DNS 泄漏补丁被静默
+      # 还原，而 21 个单测继续绿了数月。纯文本扫描，无依赖，秒级。
+      - run:
+          name: TUN/DNS 装配接线
+          command: pnpm check:tun-assembly
+      # 加密面积收敛后的不变式——桌面端生产路径不产生任何新密文。它会被
+      # 无声破坏：将来任何人为了「保护某个敏感字段」加回一行加密，D11（degraded 视图下
+      # 把解不开的密文再加密一层，把可恢复变成永久不可恢复）那一类缺陷就可能原地复活，
+      # 而没有任何测试会失败。clippy 也抓不到：加回来的代码完全合法。
+      - run:
+          name: 桌面端无新密文
+          command: pnpm check:no-encryption
+      # `createStore` 的 `set()` 对未声明的键只 warn 不报错、直接丢弃，`get()`
+      # 恒返回 undefined —— 功能静默残废而没有任何测试会失败。checkJS 挡不住（store 值类型
+      # 是 Record<string, any>，字符串键对类型系统不透明）。2026-07-28 的全量对账一次扫出
+      # 四例，其中 `currentProxy` 让「fetch 超时时回退保存节点选择」这个兜底恒不生效。
+      # 只覆盖字面量键；动态拼接的键是已知盲区（写在守卫的 docstring 里）。
+      - run:
+          name: store 键必须已声明
+          command: pnpm check:store-keys
+      # M26（发布收口-04）：「订阅不得携带哪些顶层键」是一条安全策略，而本仓有 sidecar /
+      # service 两条装配路径。服务侧一直剥整族 14 个键；sidecar 侧只覆盖了 external-controller
+      # 与 secret 两个，注释却写着 "Mirrors service-mode sanitize.rs"。订阅因此仍可用
+      # -unix/-pipe/-tls/-cors/external-doh-server 另开控制端点、用 external-ui* 把任意目录变成
+      # web root、用 listeners 开出绕过 allow-lan 的入站口。清单现在只有一份定义，这道门守着
+      # 「定义唯一 + 两条路径都消费 + 没人另抄一份」。
+      - run:
+          name: 控制面剥离清单单源（M26）
+          command: pnpm check:control-plane
+      # Geo L1 / runtime editor 下线（发布收口-07 §14.5）：四个 Geo 受管字段 + global-ua 只读、
+      # 生产无 runtime PATCH 通道、冷/热装配与服务净化共用同一 harden_geo_source。
+      - run:
+          name: Geo L1 与 runtime editor 下线 (07 §14.5)
+          command: pnpm check:geo-l1
+      # settings v2 / S10（发布收口-07 §14.6）：schema 升级必须存在迁移分支与阻断闩，
+      # 控制面所有权（enforce_control_plane + control_plane_owned）不得退化回
+      # 「None=继承订阅」旧语义 —— N-08「字段存在≠迁移系统存在」的机器化反向。
+      - run:
+          name: settings v2 迁移与控制面所有权 (07 §14.6)
+          command: pnpm check:settings-migration
+      # S4（发布收口-05）：`enableLoopback.exe` 是我们**打进安装包并提权（UAC）运行**的
+      # 第三方 84 KB 二进制，而取它的那个 `node -e` 一行流有四个独立缺陷：走可变的
+      # `latest` 路径（构建不可复现）、零哈希校验、`.catch` 里 `process.exit(0)`（下载
+      # 失败与成功不可区分）、以及「该路径已存在文件就无条件采用」。同一条供应链上
+      # release.yml 对 mihomo 早就做了固定版本 + GitHub API digest + 不匹配 exit 1，
+      # 这个提权工具四条全没有。本步不联网：跑 verifier 自测（含「同长度翻一位必须被拒」，
+      # 退化成长度检查会当场红）+ 审 pin 形状 + 审 build:css/dev:css 的接线方向。
+      - run:
+          name: UWP 工具 pin 与接线（S4）
+          command: pnpm check:uwp-pin
+      # 随包内核与 Geo（条目 33）。发布前安装包里既没有 mihomo 也没有 geoip.metadb，
+      # 全靠运行时下载：GitHub 不通的用户装完就是个死的客户端，而 metadb 缺失时首次开 TUN
+      # 只能等 mihomo 自己现下（离线实测 67s，撞 5s 健康门必死）。
+      # 两类产物两套策略：内核**钉死**（它被执行，服务模式下由 LocalSystem 拉起，替换即提权），
+      # Geo **取最新**但按上游自带的 .sha256sum 校验（上游只有一个滚动 tag `latest`，钉死只会
+      # 让每周上游刷新后所有构建集体变红，而且需求本身就是「自带最新」）。
+      # 本步不联网：verifier 与 zip/gz 解包器自测（含「同长度翻一位必须被拒」）+ 审 lockfile
+      # 形状（amd64 必须显式 GOAMD64=v1，拒绝无后缀/v2/v3/Go 兼容近似项）+
+      # 审 CSS 与 bundle 职责分离 + 审 tauri.conf.json 是否真的还在打包 bundled/。
+      - run:
+          name: 随包内核/Geo lock 与接线（条目 33）
+          command: pnpm check:bundled-assets
+      - run:
+          name: Full/Lite/Portable 资产所有权与内容断言
+          command: pnpm check:bundle-flavors
+      - run:
+          name: 发布 snapshot / 产物 / 权限与唯一 publish 守卫
+          command: |
+            pnpm check:release-assets
+            pnpm check:release-artifacts
+            pnpm check:release-workflow
+            pnpm check:release-key
+      # 版本号单一来源(Cargo.toml)。以前安装包 / 标签校验看 tauri.conf.json,
+      # 界面看 Cargo.toml,两个权威漏改一处就会「安装包 1.0.1、界面 1.0.0」而没有门变红。
+      - run:
+          name: 版本号单一来源
+          command: pnpm check:version-sync
+      # NOTICE 的依赖表由 cargo metadata + 已装包生成,这里比对。以前手写带版本,
+      # 半年后 reqwest 换了大版本、10 个直接依赖和全部 CodeMirror 缺席、还列着一个根本不是依赖的包。
+      - run:
+          name: NOTICE 依赖表与实际依赖一致
+          command: pnpm check:notice
+      # 源码会公开:注释、测试名、报错文字里不写文档编号、对维护者的称呼、内部缺陷编号。
+      - run:
+          name: 代码里没有内部记号
+          command: pnpm check:internal-markers
+      # 源码快照:去留清单对、许可文件都在,快照里没有密钥、本机路径、名单外的邮箱、内部记号、私有仓库名,
+      # 以及私有名单里的真实机场名等(名单只在本仓库,缺了就红)。
+      - run:
+          name: 源码快照可导出且干净
+          command: pnpm check:snapshot --require-denylist
+      # 第二部分三期 §22.7:分组图标随包 —— 表里每项的文件都在、目录里没有表外文件、每个都登记了来源与许可证、
+      # 都过净化检查(离线,不联网)。
+      - run:
+          name: 分组图标随包且登记许可证
+          command: pnpm check:group-icons
+      # 节点导入按内核自己的「类型 + 键」表判定(mihomo 对不认识的键静默忽略,
+      # `mihomo -t` 证明不了键名对)。表由 gen-mihomo-schema.js 从内核源码生成,这里钉住它与随包内核同版本。
+      - run:
+          name: 节点键表与随包内核同版本
+          command: pnpm check:mihomo-schema
+      # 深链整条链 —— scheme 配置 = 解析器、插件注册、单实例 deep-link 特性、唯一入口 deliver、
+      # 不直接发载荷、运行时只注册私有 scheme。这个功能曾「写对了但没接上」好几个月。
+      - run:
+          name: 深链整条链接线
+          command: pnpm check:deep-link
+      # 每条注册的 IPC 命令都要有前端消费者,或在白名单里写明理由。手工普查曾把注释
+      # 当成了消费者(rebuild_and_apply 的「22 处调用」全是注释),手工清单第二天就过期。
+      - run:
+          name: IPC 命令都有前端消费者
+          command: pnpm check:ipc-consumers
+      # 托盘/窗口图标是「资产长得对、用错了地方」的典型 —— 代码毫无异常，
+      # 只有解码后量像素、以及看 icon.ico 的**条目顺序**才发现：托盘拿的是 512×512
+      # （由外壳 32:1 降采样），而任务栏按钮拿的是 ico 首条那张 16×16 的放大件
+      # （tauri-codegen 的 new_ico 无条件取 entries()[0]）。两个量平时没人会去看。
+      - run:
+          name: 托盘/窗口图标尺寸与 ico 条目顺序
+          command: pnpm check:icons
+      # 机场按 UA 决定返回**格式**。默认 UA 在前端与 Rust 各存了一份,
+      # 一旦漂移,同一条订阅「手动更新」拿完整 Clash 配置、「后台自动更新」拿裸节点列表 ——
+      # 而两边各自都是合法字符串,没有任何测试会因此变红。
+      - run:
+          name: 订阅默认 UA 前后端一致
+          command: pnpm check:subscription-ua
+      # DNS 产品默认值前后端各一份,两边都按「等于默认 = 没设」判断;
+      # 只改一边 ⇒ 用户存下的默认值会盖掉订阅自带的节点服务器解析,而且没有测试会红。
+      - run:
+          name: DNS 产品默认值前后端一致
+          command: pnpm check:dns-defaults
+      # 设置开关要生效必须同时写三处（声明 / 进 patch / 挂 change 监听），
+      # 漏掉第三处**什么都不会红**：checkbox 拨了就变蓝、读回那一路照常工作，
+      # 只有磁盘上的值一直是旧的。托盘速率显示就是这么在 Win 上「像没实现」的。
+      - run:
+          name: 设置开关进了 patch 就必须有 change 监听
+          command: pnpm check:settings-toggles
+      # 不变量 I2：测速有了自己的平面（探测核）之后，「往 run_config 注入待测节点」
+      # 这条路必须**再也写不出来** —— 否则测速迟早会重新变成断流源（§2.1 病灶一：删掉一处
+      # 调用不会阻止下一个功能再加一处）。
+      - run:
+          name: 探测面零副作用 · 不变量 I2
+          command: pnpm check:probe-plane
+      # 不变量 I1：这条守卫才是这次改动真正的价值 —— 没有它，把某一处 restartCore
+      # 删掉就只是第六轮点修；有了它，「产品模块自己决定该热还是该冷」这种写法**写不出来**。
+      - run:
+          name: 控制面单主体 · 不变量 I1
+          command: pnpm check:runtime-authority
+      # 按「热重载很便宜」设计，两天后服务模式把热重载结构性删掉，
+      # 而**没有任何东西在那一天变红**。成本从此是登记项：新增调用点不登记 = 红。
+      - run:
+          name: 应用成本对账
+          command: pnpm check:apply-cost
+      # ⭐⭐ 服务热重载的**安全红线**。它守的是一条论证 ——
+      # 「新 op 的能力恰好等于 StartCore 减去杀进程」只有在净化链一环不缺时才成立。
+      #
+      # 它必须写成 Node 而不是 Rust 测试：`real_launcher.rs` 是 `#[cfg(windows)]`，
+      # 同样的断言写成 Rust 在 Linux CI 上根本不编译 —— 一条「在最需要它的地方不存在」
+      # 的守卫是最坏的一种。⚠ 而它此前只登记在 package.json 里、**没有接到任何地方**，
+      # 于是它哪儿都不存在：同一个教训，晚了一步又踩一次。
+      - run:
+          name: 服务热重载准入红线
+          command: pnpm check:service-reload-admission
+      # macOS root-TUN 的就绪等待曾写死 `127.0.0.1:9090`，而应用强制用
+      # `DEFAULT_API_PORT = 9099` ⇒ macOS 上开 TUN **每次都报失败**，而内核其实起来了。
+      # 它是 2026-07-31 那次 9090→9099 改名唯一漏掉的一处，漏掉的原因是那一块只在
+      # macOS 编译，而**没有任何门禁替 macOS 编译过它**。写成 Node 而非 Rust 测试正是
+      # 因为如此：`#[cfg(target_os = "macos")]` 里的断言在 Linux CI 上不参与编译。
+      # 判据判的是「host:port 字面量」这个形状，不是 9090 这个数值。
+      - run:
+          name: macOS root-TUN 控制面端口
+          command: pnpm check:mac-tun-port
+      # 不带 async 的 Tauri 命令跑在主线程上;macOS 上主线程还负责把点击转给网页
+      # ⇒ 一个同步命令慢,整个窗口点不动(设置页子页点不动的真因:查系统代理每次串行起
+      # 2+2N 个 networksetup)。已注册的同步命令必须在白名单里,且函数体不得直接起进程 / 睡眠。
+      - run:
+          name: 同步命令白名单
+          command: pnpm check:sync-commands
+      # 提权外壳。原代码用 root 跑
+      # `killall -9 jiojiopaw-mihomo mihomo` —— 会杀掉机器上任何叫 mihomo 的进程,
+      # 也就是 ClashX Meta / Mihomo Party / Clash Verge Rev 的内核；
+      # 而脚本以 `; true` 收尾 ⇒ 恒退出 0，「杀干净了吗」永远得到「是」。
+      # ⭐ 本轮已把拼装与归属判定拆成纯函数 + 11 个单测(三端都跑)，
+      #   但**调用点**仍在 cfg 里 —— 谁又写了一个 killall，单测看不见。
+      - run:
+          name: macOS 提权外壳
+          command: pnpm check:mac-privileged-shell
+      # WebKit 在 <fieldset> 带 overflow:hidden 时，会把 <legend> 里
+      # 任何 position 非 static 的子元素**整块裁掉** —— 尺寸正常、什么都不画。
+      # 后果不是观感：设置页的子 TAB 就在 legend 里，它不可见 =
+      # settings.js 里 6 个面板**只有第 1 个可达**。
+      # ⭐⭐⭐ Windows(WebView2 = Chromium)上这个组合**完全不显形**，
+      #    所以它从写下那天起就一直坏着，只是没有任何门看得见。
+      - run:
+          name: <legend> 内不得有定位元素
+          command: pnpm check:legend-no-positioned-child
+      # 导入节点 / 建分组会创建、重建派生 profile（nodegroup-*.yaml），
+      # 而 nodes.js **连 cache.js 都没 import** ⇒ configs 缓存从不失效。
+      # 真机后果：订阅管理页**整页空白** —— 分组明明建出来了（盘上 757 字节、
+      # 控制台也显示它是当前 profile），页面却一张卡都没有。
+      # ⭐ 判据看住的是「写命令不得绕过 nodeWrite() 这个单一出口」——
+      #   而不是「每个调用点都得记得加一句 invalidate」，后者漏一处不会变红。
+      - run:
+          name: 节点写操作必须失效 configs 缓存
+          command: pnpm check:node-write-invalidates
+      # 平台判定曾散在 6 个文件 8 处 4 套写法，其中 tun.js 那处是**反推**
+      # (`isWindows = !isMac && !isLinux`)—— navigator.platform（已废弃 API）一旦没说出
+      # "mac"，一台 Mac 就被判成 Windows，然后去探不存在的 Windows 服务。
+      # ⭐ 这个形状会自己增殖：最初记 4 处，一周后实测 8 处 ⇒ 一次性收口不是修法，
+      # 让它「长回去就变红」才是。真相由 Rust 的 platform_bridge() 注入 window.__JJP_OS__。
+      - run:
+          name: 平台判定单一真相
+          command: pnpm check:platform-source
+      # 另一面：后端专门算了 `changedFields` 并送到前端，让「只在代理面真的
+      # 变了时才丢延迟」成为可能。上一轮修了**订阅者**，而 5 个**发布点**仍然零参 ⇒ 判据
+      # 永远走保守分支，那次修复对这些路径一次都没生效过（用户表现为测速结果经常莫名消失）。
+      # ⭐「算出来了」与「有人用」是两件事 —— 这道门让下一个零参 emit 当场变红。
+      - run:
+          name: CONFIG_UPDATED 必须申报 changedFields
+          command: pnpm check:config-change-payload
+      # 2026-08-18 N-2/N-3：默认分组桶曾「空了就整块消失」，而**「导入到本组」的入口就在
+      # 分组头里** ⇒ 一个只在空态下才失去入口的界面。同时这个桶的名字散在 4 个 i18n 键
+      # 加一处硬编码兜底，只改一个就会让同一概念在不同页面叫不同名字。
+      - run:
+          name: 默认分组桶常驻与名字单源 (N-2/N-3)
+          command: pnpm check:default-bucket
+      # 2026-08-18 N-1：分组头改为 position:sticky。⭐ 祖先链上任何一层 overflow 都会让
+      # sticky **静默失效** —— 不报错、不影响布局、没有任何测试会红，界面上只表现为
+      # 「头又跟着滚了」。而 .pg-section 原本就有 overflow:hidden，且任何人想加「裁掉溢出」
+      # 时第一反应就是把它加回来。⇒ 症状与原因隔着一层，且只有肉眼能发现症状。
+      - run:
+          name: 分组头粘性接线 (N-1)
+          command: pnpm check:sticky-group-header
+      # 托盘悬停速率两行对不齐(真机 E-3)。根因不是「忘了对齐」而是**补空格补不出来**:
+      # Segoe UI 是比例字体,Download 54px / Upload 38px 差 16px,而补位的 U+2007 只有 6px。
+      # ⇒ 改为标签随界面语言走(中文「下载」/「上传」各 26px,天然等宽)。
+      # 这条守的是接线 + zh 侧等长前提 —— 后者一旦被改成不等长,对齐静默消失。
+      - run:
+          name: 托盘速率标签接线与等宽前提 (真机 E-3)
+          command: pnpm check:tray-traffic-labels
+      # 拖动排序只有一个入口(共用模块带拖动 / 点击区分与拖动中暂停重画)。
+      - run:
+          name: 拖动排序只有一个入口
+          command: pnpm check:sortable-entry
+      # ⭐ 守卫接线守卫。上面这一条曾经**只登记在 package.json 里、
+      # 哪儿都不跑** —— 一次性接上去只治了那一条,下一个新守卫仍可以静默地不接线。
+      # 这条让「守卫没接线」自己会红,并且它也守自己。
+      - run:
+          name: 守卫必须被接线
+          command: pnpm check:guard-wiring
+      # 核语义行为门在 Linux 上以前**根本不跑**(连 SKIPPED 都没有)。
+      # 它守的是上游 mihomo 的行为(store-selected 默认值、GLOBAL 的初值与可写性),
+      # 整套选择器设计都压在这几条上。先按锁文件取 Linux 核(校验 sha256),再真跑;
+      # CI 环境里找不到核是红,不再「跳过即绿」。
+      - run:
+          name: 取 Linux 内核(按 bundled-assets.lock 校验)
+          command: node packages/scripts/fetch-bundled-assets.js --require --platform linux-amd64
+      - run:
+          name: 核语义行为门
+          command: pnpm check:core-selection
+      # 第一部分:预设分流用到的分类必须都在刚取到的随包 GeoSite.dat 里(上游 latest 删 / 改名分类 ⇒ 红)。
+      - run:
+          name: 预设分类都在随包规则数据里
+          command: pnpm check:geo-categories --require
+      # 服务子分组 ⇄ 解锁测试 ⇄ 预设规则是同一组服务;用刚取到的随包 GeoSite.dat 核对每个检测域名
+      # 按预设规则的顺序落到自己的子分组(规则库 latest 更新、规则顺序变了、检测换了地址 ⇒ 红)。
+      - run:
+          name: 服务子分组与解锁测试、预设规则一致
+          command: pnpm check:preset-services --require
+      - run:
+          name: ESLint
+          command: pnpm --filter @jiojiopaw/desktop lint
+      - run:
+          name: TypeScript / JSDoc typecheck
+          command: pnpm --filter @jiojiopaw/desktop typecheck
+      - run:
+          name: Build CSS(含 copy-shared → _shared,供 vitest)
+          # 这里只产出 `_shared` 与 CSS 供 vitest / cargo 编译检查,不出安装包也不触碰 bundle。
+          # Full/Lite/Portable 的取件和内容断言由显式 prepare:bundle 入口负责。
+          command: pnpm --filter @jiojiopaw/desktop build:css
+      - run:
+          name: cargo build --release
+          working_directory: apps/desktop/src-tauri
+          command: cargo build --release
+      - run:
+          name: cargo test --release
+          working_directory: apps/desktop/src-tauri
+          command: cargo test --release
+      # The step above selects ONLY the desktop package (member dir + no
+      # -p/--workspace), so the pure core's tests never ran here — the very tests the
+      # "纯核化" pattern exists to get into CI. Cheap (seconds, no webkit) and surgical.
+      - run:
+          name: cargo test --release (pure core crate)
+          command: cargo test -p jiojiopaw-core --release
+      # 上一轮(pipeline #70)的探测已出结果:该 crate 在 Linux 上 **编译通过**,
+      # 122 个测试 121 通过。唯一失败的 paths::tests::layout_is_under_brand_root 只是把
+      # 路径分隔符写死成 `\`，与平台能力无关(已修)。故这里转为**硬门**：
+      # S5/S6/S20 的修复都落在这些纯逻辑模块，以前本机 Windows 又跑不了桌面 cargo test，
+      # 这一块是完全的盲区。真正需要 SCM / 命名管道的部分仍在 `#[cfg(windows)]` 后，
+      # 留给真机 / 未来 Windows executor。
+      - run:
+          name: cargo test --release (service crate 纯逻辑层)
+          command: cargo test -p jiojiopaw-service --release
+      # 线契约(service-proto)与 GUI 侧客户端(service-client)的单测
+      # (约 28 + 20 条,含 HMAC 信封、防重放、版本协商)以前 CI 一次都没跑过。
+      - run:
+          name: cargo test --release (service-proto / service-client)
+          command: cargo test -p jiojiopaw-service-proto -p jiojiopaw-service-client --release
+      - run:
+          name: 前端测试(vitest)
+          command: pnpm --filter @jiojiopaw/desktop test
+      - save_cargo_cache:
+          prefix: build
+
+  # —— macOS 编译门(原 security.yml Job 11)——
+  #
+  #  ⛔⛔⛔ 这道门在 2026-08-18 之前**一次都没有跑过** —— 它在 workflow 里是注释掉的,
+  #  而 GH Actions 那一份只在 push main/dev 时触发,近期工作全在特性分支上。
+  #  后果写在 core_process.rs:3801 的注释里:「no gate has ever compiled this code for
+  #  macOS」⇒ macOS 侧 Rust 代码最后一次被编译器看过是 2026-07-30 的发版彩排,
+  #  而「TUN 就绪等待写死 9090」正是这段空窗里躺了三周没人发现的。
+  #
+  #  ⚠ 三个曾经会让它「看起来接上了、其实不跑」的坑,取消注释时逐条拆掉了:
+  #   1. resource_class 原为 `macos.m1.medium.gen1` —— M1/M2 资源类已于 **2026-02-16
+  #      停用**,而且不是「跑不动」而是**配置解析直接失败**。改 `m4pro.medium`。
+  #   2. workflow 条目原带 `filters: branches: only: main` —— 我们所有工作都在特性分支,
+  #      那等于门仍然不存在。已去掉过滤器,与本 workflow 其余作业一致。
+  #   3. 写死分支名(比如只加当前分支)同样不行:换一条分支它就静默停跑,
+  #      那正是本注释开头描述的病。
+  #
+  #  ⚠ 成本:macOS 是 200 credits/min(其余 Linux 作业约 10–40)。桌面 crate 只跑
+  #  cargo check 双 target —— 抓的是「能不能编译」,M-1 那类逻辑缺陷编译得过,仍要靠真机或人读代码。
+  #
+  #  ⭐ macOS 常驻服务:服务三个 crate 的 macOS 系统层(unix socket 服务端、对端 uid 鉴权、
+  #  O_NOFOLLOW_ANY 安全读、launchd 安装)**只在这里**被编译 —— Linux 上它们整块 cfg 掉了。
+  #  所以这里对它们跑**原生** clippy + 单测(真 XNU 内核:getpeereid / LOCAL_PEERPID / 符号链接拒读)。
+  #  CI credits 充足、token 才稀缺 ⇒ 不为省这几分钟去本地交叉编译。
+  macos-build-check:
+    macos:
+      xcode: "15.4.0"
+    resource_class: m4pro.medium
+    working_directory: ~/repo
+    steps:
+      - checkout
+      - run:
+          name: 安装 Rust 1.92 + Apple targets
+          command: |
+            # 钉 1.92 —— 以前是 rustup 默认 stable,和 Linux 的 1.92 漂开了。
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.92.0
+            echo 'source $HOME/.cargo/env' >> "$BASH_ENV"
+            source "$HOME/.cargo/env"
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run:
+          name: brew deps
+          command: brew install pkg-config glib
+      - run:
+          name: 配置交叉编译 pkg-config
+          command: |
+            echo 'export PKG_CONFIG_ALLOW_CROSS=1' >> "$BASH_ENV"
+            echo "export PKG_CONFIG_SYSROOT_DIR=$(xcrun --sdk macosx --show-sdk-path)" >> "$BASH_ENV"
+      - run:
+          # tauri.macos.conf.json 的 resources 里有 `service/*`,Tauri 的构建脚本要求它在**编译期**就能
+          # 匹配到文件(CI #210 就红在这:「glob pattern service/* path not found」)。debug 档够用,只为让 glob 命中。
+          name: stage 服务三件套(macOS resources 的 service/* 编译期必须存在)
+          command: node scripts/stage-service.mjs debug
+      - run:
+          name: cargo check x86_64-apple-darwin
+          working_directory: apps/desktop/src-tauri
+          command: cargo check --target x86_64-apple-darwin
+      - run:
+          name: cargo check aarch64-apple-darwin
+          working_directory: apps/desktop/src-tauri
+          command: cargo check --target aarch64-apple-darwin
+      - run:
+          name: clippy (service crates · macOS 系统层)
+          command: cargo clippy -p jiojiopaw-service -p jiojiopaw-service-proto -p jiojiopaw-service-client --all-targets -- -D warnings
+      - run:
+          name: cargo test --release (service crates · macOS 系统层)
+          command: cargo test -p jiojiopaw-service -p jiojiopaw-service-proto -p jiojiopaw-service-client --release
+
+  # ------------------------------------------------------------
+  #  macOS 安装包(aarch64,Apple Silicon)
+  #
+  #  ⛔ 它**必须** requires: macos-build-check —— 编译门红了就别烧这份 credits。
+  #     macOS 是 200 credits/min(Linux 10–40),本作业是全仓最贵的一个。
+  #
+  #  ⚠ 不签名/不公证(关闭 M-2:自用,无需 Apple ID)。
+  #     但**不签名 ≠ 不用签** —— 两件事分开:
+  #      · 公证(notarization)确实不做,那需要 Apple Developer ID;
+  #      · ⭐⭐⭐ **ad-hoc 签名必须做**:Apple Silicon 上内核要求每个可执行文件
+  #        至少有一份签名,没有签名的 arm64 二进制会被**直接 SIGKILL**,
+  #        而且报错极难归因。ad-hoc(`--sign -`)不需要任何证书。
+  #     ⚠ 尤其是随包的 sidecar `jiojiopaw-mihomo`(从 MetaCubeX release 下载)——
+  #       它自带签名与否未经核实,所以下面**先逐个签内层可执行文件,再签外层 .app**。
+  #
+  #  ⚠ 下载后仍会带 `com.apple.quarantine`。所以除 DMG 外另出一份 `.app.tar.gz` ——
+  #    用终端 `tar -xzf` 解包(不要双击解压)解出来的 .app 不继承隔离属性(推断,Mac 真机步骤可证)。
+  #    DMG 仍保留;要用 DMG 的话照旧 `xattr -dr com.apple.quarantine /Applications/PAW.app`。
+  # ------------------------------------------------------------
+  #  ⭐ macOS 常驻服务彩排:在 CI 的 macOS 虚拟机上用 sudo **真装一次** launchd 服务,
+  #  逐条跑验收探针,再用两种方式卸干净。脚本头部写明它证明什么、不证明什么。
+  #  串在编译门之后(编译门里已跑过服务三个 crate 的原生 clippy + 单测)。
+  # ------------------------------------------------------------
+  macos-service-rehearsal:
+    # ⭐ 按系统版本跑矩阵(见 workflow 里的 matrix)。真机上服务曾在 launchd 那里
+    #   exec 就失败,而 macOS 14 的 CI 上同样的字节照常运行 ⇒ 系统版本本身是嫌疑,必须在新系统上验。
+    parameters:
+      xcode:
+        type: string
+        default: "15.4.0"
+    macos:
+      xcode: << parameters.xcode >>
+    resource_class: m4pro.medium
+    working_directory: ~/repo
+    steps:
+      - checkout
+      - run:
+          name: 安装 Rust 1.92(宿主即 aarch64)
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.92.0
+            echo 'source $HOME/.cargo/env' >> "$BASH_ENV"
+      - run:
+          name: ⭐ 常驻服务彩排(sudo 真装 → 验收探针 → 卸载)
+          command: bash scripts/rehearse-macos-service.sh
+
+  macos-bundle:
+    macos:
+      xcode: "15.4.0"
+    resource_class: m4pro.medium
+    working_directory: ~/repo
+    steps:
+      - checkout
+      - run:
+          name: 安装 Rust 1.92(宿主即 aarch64,不交叉编译)
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.92.0
+            echo 'source $HOME/.cargo/env' >> "$BASH_ENV"
+      - run:
+          name: brew deps
+          command: brew install pkg-config glib
+      - run:
+          name: activate pnpm@10.12.1
+          command: |
+            # ⚠ macOS 执行器的 node 来自 nvm(v20.13.1),它自带的 corepack 里
+            # 那份 npm 签名公钥已经被 npm 轮换掉了 ⇒ pipeline #173 直接倒在这一步:
+            #   Internal Error: Cannot find matching keyid
+            #     sig  keyid SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U
+            #     keys keyid SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA
+            # Linux 作业不受影响 —— cimg 镜像里的 corepack 是新的。
+            #
+            # ⭐ 先把 corepack 升到最新再 enable，而不是用 `COREPACK_INTEGRITY_KEYS=0`。
+            #    后者确实能绕过去,但它是把供应链签名校验整个关掉 ——
+            #    而这个作业的产物是要装到真机上的安装包。
+            npm install -g corepack@latest
+            corepack enable
+            # npm 注册表偶发对 CI 出口回 503 ⇒ 重试几次(都失败才算失败)。
+            for i in 1 2 3 4; do COREPACK_ENABLE_DOWNLOAD_PROMPT=0 corepack prepare pnpm@10.12.1 --activate && break; [ "$i" -lt 4 ] || exit 1; echo "corepack prepare failed (attempt $i)"; sleep 30; done
+            pnpm config set store-dir ~/.pnpm-store
+      - run:
+          name: pnpm install
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: 打包(full 口味)
+          # `pnpm build` 的第一步 stage:service 在非 Windows 上自己 skip;
+          # prepare-bundle 会按 process.platform/arch 取 darwin-arm64 的内核。
+          command: pnpm build
+      - run:
+          name: ⭐ ad-hoc 签名(内层可执行文件优先,再签 .app)
+          command: |
+            set -euo pipefail
+            APP=""
+            while IFS= read -r p; do APP="$p"; break; done < <(find target -maxdepth 6 -name '*.app' -type d)
+            if [ -z "$APP" ]; then echo "找不到 .app —— 打包产物结构变了"; exit 1; fi
+            echo "APP=$APP"
+            # ⚠ 不用 `--deep`(Apple 已弃用且对 sidecar 覆盖不完整):显式逐个签。
+            # ⚠ 范围是整个 Contents，不只 MacOS/ —— 侧车内核在
+            #   Contents/Resources/bundled/ 下，上一版的 glob 漏掉了它。
+            find "$APP/Contents" -type f -perm +111 -print0  | xargs -0 -I{} codesign --force --options runtime --sign - "{}"
+            codesign --force --sign - "$APP"
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            echo "SIGNED_OK"
+      - run:
+          name: ⛔ dylib 泄漏门（产物不得链到非系统库）
+          # ⭐⭐⭐ 2026-08-18 真机崩溃后加的。当时现象：
+          #   Library not loaded: /opt/homebrew/*/liblzma.5.dylib
+          #   Termination Reason: Namespace DYLD, Code 1  Library missing
+          # 构建机器装了 Homebrew 的 xz，用户的 Mac 没有 ⇒ 启动即死。
+          # ⭐ 关键：CI 里它**什么都不会报** —— 构建机器自己有那个库。
+          #   只有把「链了哪些库」本身当成判据，才能在出厂前拦住。
+          command: |
+            set -euo pipefail
+            APP=""
+            while IFS= read -r p; do APP="$p"; break; done < <(find target -maxdepth 6 -name '*.app' -type d)
+            if [ -z "$APP" ]; then echo "找不到 .app"; exit 1; fi
+            LEAKS=$(mktemp)
+            while IFS= read -r -d '' f; do
+              file "$f" | grep -q 'Mach-O' || continue
+              otool -L "$f" | sed -n '2,$p' | awk '{print $1}'  | grep -vE '^(/usr/lib/|/System/Library/|@rpath/|@executable_path/|@loader_path/)'  >> "$LEAKS" || true
+            done < <(find "$APP" -type f -perm +111 -print0)
+            if [ -s "$LEAKS" ]; then
+              echo "⛔ 产物链到了非系统库 —— 到别人机器上就是启动即死："
+              sort -u "$LEAKS"
+              exit 1
+            fi
+            echo "NO_DYLIB_LEAK"
+      - run:
+          name: ⭐ 从**已签名**的 .app 重造 DMG，并回头验 DMG 里的那份
+          # ⛔⛔ 上一版顺序错了：`pnpm build` 同时产出 .app 和 .dmg，
+          #   而签名步骤在它之后 ⇒ **DMG 里那份 .app 没经过签名与校验**。
+          #   真机已证实：`codesign -dv` 报 flags=0x20002(adhoc,**linker-signed**)，
+          #   不是我们 codesign 出来的那份。
+          # ⭐ 「验的不是发出去的那个」—— 改成先签名、再由已签名的 .app 造 DMG、
+          #   最后**挂载 DMG 回头验里面那份**。
+          command: |
+            set -euo pipefail
+            APP=""; DMG=""
+            while IFS= read -r p; do APP="$p"; break; done < <(find target -maxdepth 6 -name '*.app' -type d)
+            while IFS= read -r p; do DMG="$p"; break; done < <(find target -maxdepth 6 -name '*.dmg')
+            if [ -z "$APP" ] || [ -z "$DMG" ]; then echo "找不到 .app 或 .dmg"; exit 1; fi
+            echo "APP=$APP"; echo "DMG=$DMG"
+            STAGE=$(mktemp -d)
+            # ⚠ 用 ditto 而不是 cp -R：ditto 保留扩展属性与签名封存。
+            ditto "$APP" "$STAGE/$(basename "$APP")"
+            ln -s /Applications "$STAGE/Applications"
+            rm -f "$DMG"
+            hdiutil create -volname "PAW" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+            MNT=$(mktemp -d)
+            hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -quiet
+            codesign --verify --deep --strict --verbose=2 "$MNT/$(basename "$APP")"
+            hdiutil detach "$MNT" -quiet
+            echo "DMG_REBUILT_AND_VERIFIED"
+      - run:
+          name: ⭐ 另打 .app.tar.gz(命令行解包不继承隔离属性),并回验**解出来的那份**
+          # 经微信 / 浏览器传到 Mac 的 DMG 带 `com.apple.quarantine`,Gatekeeper 拦。
+          # 命令行 `tar -xzf` 解出的文件不继承这个属性(推断,可在真机上验证)。
+          # ⚠ 不借 `createUpdaterArtifacts` 的 tar.gz:它在签名步骤**之前**生成,里面是没经我们签名的 .app,
+          #   与当初 DMG 的坑一样 —— 「验的必须是发出去的那个」。
+          # ⚠ `COPYFILE_DISABLE=1`:否则 macOS 的 tar 会给带扩展属性的文件塞 `._*` AppleDouble 条目。
+          command: |
+            set -euo pipefail
+            APP=""
+            while IFS= read -r p; do APP="$p"; break; done < <(find target -maxdepth 6 -name '*.app' -type d)
+            if [ -z "$APP" ]; then echo "找不到 .app"; exit 1; fi
+            BUNDLE_DIR=$(cd "$(dirname "$APP")/.." && pwd)
+            # tauri.conf.json 不写 version(Tauri 取 Cargo.toml);check:version-sync 保证 package.json 与之一致。
+            VERSION=$(node -p "require('./apps/desktop/package.json').version")
+            case "$VERSION" in ''|undefined) echo "读不到版本号"; exit 1 ;; esac
+            OUT="$BUNDLE_DIR/PAW_${VERSION}_aarch64.app.tar.gz"
+            COPYFILE_DISABLE=1 tar -C "$(dirname "$APP")" -czf "$OUT" "$(basename "$APP")"
+            CHECK=$(mktemp -d)
+            tar -C "$CHECK" -xzf "$OUT"
+            if find "$CHECK" -name '._*' | grep -q .; then echo "⛔ 包里混进了 AppleDouble 条目"; exit 1; fi
+            codesign --verify --deep --strict --verbose=2 "$CHECK/$(basename "$APP")"
+            ls -l "$OUT"
+            echo "APP_TARBALL_VERIFIED"
+      - run:
+          name: 产物清单(把实际路径打出来,别让人猜)
+          command: find target -maxdepth 6 \( -name '*.app' -o -name '*.dmg' -o -name '*.app.tar.gz' \) -exec ls -ld {} +
+      - store_artifacts:
+          path: target/release/bundle
+          destination: macos-bundle
+
+  # ============================================================
+  #  发版(迁自 .github/workflows/release.yml)
+  #
+  #  release-validate → release-resolve-assets → 三端构建 → release-sign → release-publish
+  #  · Geo 快照只解析一次(resolve),经 workspace 给三端;构建脚本逐门对账 --lock/--snapshot。
+  #  · 签名密钥只在 release-sign(context jjp-release-signing),GitHub 写 token 只在
+  #    release-publish(context jjp-release-publish)。构建任务一个 context 都不挂。
+  #  · check:release-workflow 审计以上全部;改这里先读它。
+  # ============================================================
+  release-validate:
+    executor: rust-node
+    parameters:
+      mode:
+        type: enum
+        enum: [release, rehearsal]
+    steps:
+      - checkout
+      - when:
+          condition:
+            equal: [release, << parameters.mode >>]
+          steps:
+            - run:
+                name: 标签 = v<Cargo.toml 版本>
+                command: node packages/scripts/check-version-sync.js --tag "$CIRCLE_TAG"
+            # 标签提交必须已在 main 上。
+            - run:
+                name: 标签提交必须已在 main 上
+                command: |
+                  git fetch --no-tags origin main
+                  git merge-base --is-ancestor "$CIRCLE_SHA1" FETCH_HEAD || {
+                    echo "⛔ $CIRCLE_TAG ($CIRCLE_SHA1) is not on origin/main — merge first, then tag"
+                    exit 1
+                  }
+            # 发到公开仓库,发布说明审核后放在 release-notes/<标签>.md;没有就不发。
+            - run:
+                name: 发布说明 release-notes/<标签>.md
+                command: |
+                  test -s "release-notes/$CIRCLE_TAG.md" || {
+                    echo "⛔ release-notes/$CIRCLE_TAG.md is missing or empty — write the release notes first"
+                    exit 1
+                  }
+      - when:
+          condition:
+            equal: [rehearsal, << parameters.mode >>]
+          steps:
+            - run:
+                name: 版本号单一来源(彩排:无标签)
+                command: |
+                  node packages/scripts/check-version-sync.js
+                  echo "rehearsal of v$(node packages/scripts/check-version-sync.js --print)"
+
+  release-resolve-assets:
+    executor: rust-node
+    steps:
+      - checkout
+      - run:
+          name: 解析并校验 Geo 快照(全次发版唯一一次)
+          command: node packages/scripts/resolve-release-assets.js --output release-assets
+      - persist_to_workspace:
+          root: .
+          paths:
+            - release-assets
+
+  release-build-windows:
+    machine:
+      image: windows-server-2022-gui:current
+      shell: powershell.exe -ExecutionPolicy Bypass
+    resource_class: windows.large
+    environment:
+      JJP_BUNDLE_PLATFORM: windows-amd64
+      JJP_GEO_SNAPSHOT_DIR: release-assets
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: 工具链(Rust 1.92 · Node 24 校验 · pnpm 10.12.1)
+          command: |
+            $ErrorActionPreference = 'Stop'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            $rustup = Join-Path $env:TEMP 'rustup-init.exe'
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe -OutFile $rustup -UseBasicParsing
+            & $rustup -y --default-toolchain 1.92.0 --profile minimal
+            if ($LASTEXITCODE -ne 0) { throw "rustup-init failed: $LASTEXITCODE" }
+            & "$env:USERPROFILE\.cargo\bin\rustup.exe" default 1.92.0
+            $base = 'https://nodejs.org/dist/latest-v24.x'
+            $sums = Join-Path $env:TEMP 'SHASUMS256.txt'
+            Invoke-WebRequest "$base/SHASUMS256.txt" -OutFile $sums -UseBasicParsing
+            $line = Get-Content $sums | Where-Object { $_ -match 'node-v24\.\d+\.\d+-win-x64\.zip$' } | Select-Object -First 1
+            if (-not $line) { throw 'no Node 24 win-x64 zip in SHASUMS256.txt' }
+            $hash, $name = $line.Trim() -split '\s+'
+            $zip = Join-Path $env:TEMP $name
+            Invoke-WebRequest "$base/$name" -OutFile $zip -UseBasicParsing
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $hash.ToLower()) { throw "sha256 mismatch for $name" }
+            Expand-Archive $zip -DestinationPath (Join-Path $env:TEMP 'node24') -Force
+            Move-Item (Join-Path (Join-Path $env:TEMP 'node24') ($name -replace '\.zip$', '')) "$env:USERPROFILE\node24"
+            $env:Path = "$env:USERPROFILE\.cargo\bin;$env:USERPROFILE\node24;$env:Path"
+            npm install -g corepack@latest
+            if ($LASTEXITCODE -ne 0) { throw 'corepack upgrade failed' }
+            corepack enable
+            $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
+            # npm 注册表偶发对 CI 出口回 503 ⇒ 重试几次(都失败才算失败)。
+            foreach ($i in 1..4) {
+                corepack prepare pnpm@10.12.1 --activate
+                if ($LASTEXITCODE -eq 0) { break }
+                if ($i -eq 4) { throw 'pnpm activation failed' }
+                Write-Host "corepack prepare failed (attempt $i)"
+                Start-Sleep -Seconds 30
+            }
+            node --version; pnpm --version; rustc --version
+      - run:
+          name: pnpm install
+          command: |
+            $env:Path = "$env:USERPROFILE\.cargo\bin;$env:USERPROFILE\node24;$env:Path"
+            pnpm install --frozen-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "pnpm install failed: $LASTEXITCODE" }
+      - run:
+          name: 构建 Full / Lite + 4 道内容门(不再出便携版)
+          no_output_timeout: 60m
+          command: |
+            $env:Path = "$env:USERPROFILE\.cargo\bin;$env:USERPROFILE\node24;$env:Path"
+            & ./scripts/release-windows.ps1
+      - persist_to_workspace:
+          root: .
+          paths:
+            - unsigned/windows-amd64
+      # 只出 Windows 的彩排没有 release-sign 汇总 ⇒ 安装包从这里取(release-sign 只加 .minisig,不改这些字节)。
+      - store_artifacts:
+          path: unsigned/windows-amd64
+          destination: windows-amd64
+      # 验收探针不进任何安装包,只从这里取。
+      - store_artifacts:
+          path: acceptance-tools
+          destination: acceptance-tools
+
+  release-build-macos:
+    macos:
+      xcode: "15.4.0"
+    resource_class: m4pro.medium
+    working_directory: ~/repo
+    environment:
+      JJP_BUNDLE_PLATFORM: darwin-arm64
+      JJP_GEO_SNAPSHOT_DIR: release-assets
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - install_release_toolchain_unix:
+          node_platform: darwin-arm64
+      - run:
+          name: brew deps
+          command: brew install pkg-config glib
+      - run:
+          name: pnpm install
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: 构建 Full / Lite + 签名 · dylib 门 · DMG 回验 + 4 道内容门
+          no_output_timeout: 60m
+          command: bash scripts/release-macos.sh
+      - persist_to_workspace:
+          root: .
+          paths:
+            - unsigned/darwin-arm64
+
+  release-build-linux:
+    # Ubuntu 22.04 machine,不用 cimg docker:cimg 跟随最新 LTS,会悄悄抬高用户需要的 glibc。
+    machine:
+      image: ubuntu-2204:current
+    resource_class: xlarge
+    working_directory: ~/repo
+    environment:
+      JJP_BUNDLE_PLATFORM: linux-amd64
+      JJP_GEO_SNAPSHOT_DIR: release-assets
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: apt 依赖(Tauri + rpm/cpio)
+          # 非交互:Ubuntu 22.04 的 needrestart 会弹「重启哪些服务」对话框,彩排 #194 卡死在那里直到超时。
+          command: |
+            export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+            # 软件源偶发 5xx ⇒ update 最多试 3 次(同上面的 apt-get webkit deps)
+            for i in 1 2 3; do sudo -E apt-get -o DPkg::Lock::Timeout=600 update && break; echo "apt-get update failed (attempt $i)"; sleep 20; done
+            sudo -E apt-get -o DPkg::Lock::Timeout=600 install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm cpio
+      - install_release_toolchain_unix:
+          node_platform: linux-x64
+      - run:
+          name: pnpm install
+          command: pnpm install --frozen-lockfile
+      - run:
+          name: 构建 Full / Lite + glibc 门 + 6 道内容门
+          no_output_timeout: 60m
+          command: bash scripts/release-linux.sh
+      - persist_to_workspace:
+          root: .
+          paths:
+            - unsigned/linux-amd64
+
+  release-sign:
+    executor: rust-node
+    parameters:
+      mode:
+        type: enum
+        enum: [release, rehearsal]
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: 汇总 · 签名 · 验签(含负向对照)
+          command: bash scripts/release-sign.sh << parameters.mode >>
+      - persist_to_workspace:
+          root: .
+          paths:
+            - release-files
+      # 彩排产物也留一份:可以直接下载下来装机试。
+      - store_artifacts:
+          path: release-files
+          destination: release-files
+
+  release-publish:
+    executor: rust-node
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: 建 GitHub draft 并上传(只建 draft,永不发布)
+          command: node packages/scripts/publish-github-release.js --tag "$CIRCLE_TAG" --directory release-files
+
+# ------------------------------------------------------------
+#  Workflows
+# ------------------------------------------------------------
+workflows:
+  ci:
+    # 彩排流水线只跑发版链;常规门禁在同一提交的分支流水线里已经跑过。
+    when:
+      not: << pipeline.parameters.release_rehearsal >>
+    jobs:
+      - rust-fmt
+      - rust-clippy
+      - rust-audit
+      - cargo-deny
+      - frontend-audit
+      - build-and-test
+      # ⭐ macOS 编译门。**不加「只在 main」的过滤** —— 见该作业头部的三条说明:
+      #    一道只在 main 跑的门,对「所有工作都在特性分支」的本仓等于不存在。
+      - macos-build-check
+      # ⛔ 串在编译门之后:门红了就不烧这份 credits(macOS 200 credits/min)。
+      - macos-bundle:
+          requires:
+            - macos-build-check
+      # ⭐ 常驻服务彩排(同样串在编译门之后)。
+      # ⭐ 按系统版本跑 —— 15.4.0 = macOS 14.3 · 27.2 = macOS 26.6(CircleCI 镜像表)。
+      #   用户的 Mac 很可能在 macOS 26;只在 14 上绿不代表用户那里能起来。#230 曾加跑 26.3.0(macOS 15.6),
+      #   结论与两端一致;macOS 作业 200 credits/分钟 ⇒ 长期只留两端(阶段 B 收窄)。
+      - macos-service-rehearsal:
+          name: macos-service-rehearsal-<< matrix.xcode >>
+          matrix:
+            parameters:
+              xcode: ["15.4.0", "27.2"]
+          requires:
+            - macos-build-check
+
+  # ⭐ 正式发版:只由 `vX.Y.Z` 标签触发。每个 job 都必须带 tag filter,否则标签流水线不跑它。
+  #    ci workflow 的 job 故意**不带** tag filter:同一个标签不重复跑一遍常规门禁。
+  #    ⚠ 触发器(10-13 核对):项目只有一个 GitHub App 触发器 `all-pushes`;它是否含标签推送从未实测
+  #    ⇒ 要用探针标签实测。在那之前不要另加「Tag pushes」触发器(一次推送可能起两条发版流水线)。
+  #    ⭐ 只有这条发布 —— 草稿建在公开仓库(release-config.js 的 PUBLIC_REPOSITORY),由维护者手动发布。
+  release:
+    when:
+      matches:
+        pattern: "^v\\d+\\.\\d+\\.\\d+$"
+        value: << pipeline.git.tag >>
+    jobs:
+      - build-and-test:
+          name: release-gate-build-and-test
+          filters: &release-tags
+            tags:
+              only: /^v\d+\.\d+\.\d+$/
+            branches:
+              ignore: /.*/
+      - rust-clippy:
+          name: release-gate-rust-clippy
+          filters: *release-tags
+      - release-validate:
+          mode: release
+          filters: *release-tags
+      - release-resolve-assets:
+          requires:
+            - release-validate
+            - release-gate-build-and-test
+            - release-gate-rust-clippy
+          filters: *release-tags
+      - release-build-windows:
+          requires:
+            - release-resolve-assets
+          filters: *release-tags
+      - release-build-macos:
+          requires:
+            - release-resolve-assets
+          filters: *release-tags
+      - release-build-linux:
+          requires:
+            - release-resolve-assets
+          filters: *release-tags
+      - release-sign:
+          mode: release
+          context: jjp-release-signing
+          requires:
+            - release-build-windows
+            - release-build-macos
+            - release-build-linux
+          filters: *release-tags
+      - release-publish:
+          context: jjp-release-publish
+          requires:
+            - release-sign
+          filters: *release-tags
+
+  # 只出 Windows 的彩排(node .circleci/ci.mjs rehearse [branch] --windows):省 macOS / Linux 构建;
+  #  不跑 release-sign(它要三端产物齐全),安装包从 release-build-windows 的产物取。同样一个 context 都不挂。
+  release-rehearsal-windows:
+    when:
+      and:
+        - << pipeline.parameters.release_rehearsal >>
+        - << pipeline.parameters.rehearsal_windows_only >>
+    jobs:
+      - release-validate:
+          mode: rehearsal
+      - release-resolve-assets:
+          requires:
+            - release-validate
+      - release-build-windows:
+          requires:
+            - release-resolve-assets
+
+  # 彩排:API 带 release_rehearsal=true 触发(node .circleci/ci.mjs rehearse)。
+  #  ⛔ 这里**一个 context 都不挂**:彩排在结构上碰不到签名密钥和 GitHub 写 token。
+  release-rehearsal:
+    when:
+      and:
+        - << pipeline.parameters.release_rehearsal >>
+        - not: << pipeline.parameters.rehearsal_windows_only >>
+    jobs:
+      - release-validate:
+          mode: rehearsal
+      - release-resolve-assets:
+          requires:
+            - release-validate
+      - release-build-windows:
+          requires:
+            - release-resolve-assets
+      - release-build-macos:
+          requires:
+            - release-resolve-assets
+      - release-build-linux:
+          requires:
+            - release-resolve-assets
+      - release-sign:
+          mode: rehearsal
+          requires:
+            - release-build-windows
+            - release-build-macos
+            - release-build-linux

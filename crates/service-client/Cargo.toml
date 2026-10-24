@@ -1,0 +1,37 @@
+[package]
+name = "jiojiopaw-service-client"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false  # internal workspace crate, never published (lets cargo-deny allow path-dep wildcards)
+
+# P2.1 · GUI→服务 IPC 客户端。**(a) 纯 glue(build_request/parse_reply/ServiceClient)跨平台·cargo test 可证**
+# (与 service-proto 同为 S8 (a) 层,不链 WebView2 → 本机可跑,规避 src-tauri 的 WebView2 测试壁);
+# **(b) 真命名管道传输(transport.rs)windows-only·真机门**。此 crate 尚未被 src-tauri 接线(P2.2 起),故落地
+# 不改任何 GUI 行为。见 Docs/客户端/62 §三。
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+jiojiopaw-service-proto = { path = "../service-proto" }  # 共享线契约(GUI 与服务同一份·不可版本漂移)
+thiserror = "1"
+serde = { version = "1", features = ["derive"] }  # DataPlaneOp 派生 + kind-标签(GUI 数据面命令封闭输入类型)
+hex = "0.4"  # ipc.key(64 hex → 32 字节)解析,无 panic
+rand = { version = "0.10.1", features = ["thread_rng"] }  # 每请求 nonce(仅 call() 生成·测试走 call_signed 定值)
+
+[dev-dependencies]
+tempfile = "3"   # macOS 传输单测用临时目录放 socket
+serde_json = "1"  # DataPlaneOp kind-标签 JSON 契约测试
+
+# —— (b) 真机门:命名管道客户端(windows-only)——
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",           # HANDLE/GetLastError/CloseHandle/GENERIC_*/ERROR_*/INVALID_HANDLE_VALUE
+    "Win32_Security",             # SECURITY_ATTRIBUTES(CreateFileW 签名引用之,须此 feature 方暴露)
+    "Win32_Storage_FileSystem",   # CreateFileW/OPEN_EXISTING/FILE_ATTRIBUTE_NORMAL
+    "Win32_System_Pipes",         # SetNamedPipeHandleState/WaitNamedPipeW/PIPE_READMODE_MESSAGE
+    "Win32_System_IO",            # OVERLAPPED(ReadFile/WriteFile 签名引用之,须此 feature 方暴露)
+] }
+
+[lints]
+workspace = true   # 吃 workspace 九层 deny(特权/IPC 代码不逃逸安全 lint)

@@ -1,0 +1,22 @@
+[package]
+name = "jiojiopaw-service-proto"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+# 【新·共享契约】GUI 与服务都 path 依赖同一份 → 物理上不可能版本漂移(根治 CVR 精确版本痛点)。
+# 依赖极窄:零 OS 绑定、跨平台可编。见 Docs/客户端/59 §二(A) / §三 S1。
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+serde    = { version = "1", features = ["derive"] }
+postcard = { version = "1", features = ["use-std"] }  # S1 线格式(紧凑、无字段名、最小攻击面)
+hmac     = "0.12"
+sha2     = "0.10"
+thiserror = "1"
+
+# 刻意不引:windows-sys / tokio / tauri —— proto crate 必须跨平台纯逻辑(S8 (a) 层)。
+
+[lints]
+workspace = true   # 吃 workspace 九层 deny(特权/契约代码不逃逸安全 lint)

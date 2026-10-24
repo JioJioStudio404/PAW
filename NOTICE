@@ -1,0 +1,222 @@
+# Third Party Notices
+
+PAW uses the following third-party components. We are grateful to all contributors.
+PAW itself is free software, licensed under the GNU General Public License, version 3 only
+(GPL-3.0-only); the full text is in the `LICENSE` file next to this one. It comes with ABSOLUTELY
+NO WARRANTY. Copyright (C) 2026 JioJioStudio.
+
+## Upstream: Zephyr
+
+PAW started from [Zephyr](https://github.com/Juwan-Hwang/Zephyr) and still contains code derived from it.
+Zephyr is licensed under the MIT License; as that license requires, its copyright and permission notice
+is reproduced here in full:
+
+```
+MIT License
+
+Copyright (c) 2026 Juwan Hwang (黄治文)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Dependencies
+
+The two tables below are generated (`node packages/scripts/check-notice.js --write`) and checked in
+CI (`check:notice`): adding, removing or relicensing a direct dependency without updating this file
+turns the build red.
+
+<!-- BEGIN GENERATED: node packages/scripts/check-notice.js --write -->
+
+### Rust crates — direct runtime dependencies of the shipped crates
+
+| Crate | License | Source |
+|---|---|---|
+| aes-gcm | Apache-2.0 OR MIT | https://github.com/RustCrypto/AEADs |
+| aws-lc-rs | ISC AND (Apache-2.0 OR ISC) | https://github.com/aws/aws-lc-rs |
+| base64 | MIT OR Apache-2.0 | https://github.com/marshallpierce/rust-base64 |
+| blake2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| chrono | MIT OR Apache-2.0 | https://github.com/chronotope/chrono |
+| clash-prism-core | Apache-2.0 | https://github.com/Juwan-Hwang/Clash-Prism-Engine |
+| clash-prism-smart | Apache-2.0 | https://github.com/Juwan-Hwang/Clash-Prism-Engine |
+| dashmap | MIT | https://github.com/xacrimon/dashmap |
+| flate2 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| futures-util | MIT OR Apache-2.0 | https://github.com/rust-lang/futures-rs |
+| glib | MIT | https://github.com/gtk-rs/gtk-rs-core |
+| hex | MIT OR Apache-2.0 | https://github.com/KokaKiwi/rust-hex |
+| hmac | MIT OR Apache-2.0 | https://github.com/RustCrypto/MACs |
+| image | MIT OR Apache-2.0 | https://github.com/image-rs/image |
+| libc | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| minisign | MIT | https://github.com/jedisct1/rust-minisign |
+| minisign-verify | MIT | https://github.com/jedisct1/rust-minisign-verify |
+| pbkdf2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes/tree/master/pbkdf2 |
+| plist | MIT | https://github.com/ebarnard/rust-plist/ |
+| postcard | MIT OR Apache-2.0 | https://github.com/jamesmunns/postcard |
+| qrcode | MIT OR Apache-2.0 | https://github.com/kennytm/qrcode-rust |
+| rand | MIT OR Apache-2.0 | https://github.com/rust-random/rand |
+| regex | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| reqwest | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
+| rqrr | (MIT OR Apache-2.0) AND ISC | https://github.com/WanzenBug/rqrr |
+| rustls | Apache-2.0 OR ISC OR MIT | https://github.com/rustls/rustls |
+| rustls-platform-verifier | MIT OR Apache-2.0 | https://github.com/rustls/rustls-platform-verifier |
+| serde | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_json | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| serde_yaml_ng | MIT | https://github.com/acatton/serde-yaml-ng |
+| sha2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| tar | MIT OR Apache-2.0 | https://github.com/composefs/tar-rs |
+| tauri | Apache-2.0 OR MIT | https://github.com/tauri-apps/tauri |
+| tauri-plugin-autostart | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-clipboard-manager | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-deep-link | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-dialog | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-global-shortcut | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-notification | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-opener | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-single-instance | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tauri-plugin-updater | Apache-2.0 OR MIT | https://github.com/tauri-apps/plugins-workspace |
+| tempfile | MIT OR Apache-2.0 | https://github.com/Stebalien/tempfile |
+| thiserror | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
+| tokio | MIT | https://github.com/tokio-rs/tokio |
+| toml | MIT OR Apache-2.0 ; MIT/Apache-2.0 | https://github.com/toml-rs/toml |
+| url | MIT OR Apache-2.0 | https://github.com/servo/rust-url |
+| uuid | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
+| windows-sys | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| winreg | MIT | https://github.com/gentoo90/winreg-rs |
+| zip | MIT | https://github.com/zip-rs/zip2 |
+
+### JavaScript packages — desktop runtime dependencies
+
+| Package | License | Source |
+|---|---|---|
+| @codemirror/autocomplete | MIT | https://code.haverbeke.berlin/codemirror/autocomplete |
+| @codemirror/commands | MIT | https://github.com/codemirror/commands |
+| @codemirror/lang-javascript | MIT | https://github.com/codemirror/lang-javascript |
+| @codemirror/lang-yaml | MIT | https://github.com/codemirror/lang-yaml |
+| @codemirror/language | MIT | https://github.com/codemirror/language |
+| @codemirror/state | MIT | https://github.com/codemirror/state |
+| @codemirror/view | MIT | https://code.haverbeke.berlin/codemirror/view |
+| @tauri-apps/plugin-autostart | MIT OR Apache-2.0 | https://github.com/tauri-apps/plugins-workspace |
+| flag-icons | MIT | https://github.com/lipis/flag-icons |
+
+Exact versions: `Cargo.lock` and `pnpm-lock.yaml`. Transitive dependencies are listed in those lock files; their license texts ship in each package.
+
+<!-- END GENERATED -->
+
+## Bundled Binaries (Distributed Resources · manual)
+
+> Third-party artifacts shipped inside the installer's resource dir (`bundled/`) and used at
+> runtime — NOT linked into our code. Fetched at build time by `fetch-bundled-assets`
+> (see `apps/desktop/package.json`). On first run
+> `core_process.rs::migrate_legacy_assets` copies them into the app's `core/` directory.
+
+| Binary | Purpose | Source | License |
+|--------|---------|--------|---------|
+| jiojiopaw-mihomo(.exe) | The proxy core. Runs as a separate process; the app talks to it over its local HTTP API. Renamed from `mihomo` on extraction — unmodified bytes, see the pin below. | `MetaCubeX/mihomo`, release **v1.19.31**, asset `mihomo-<os>-<arch>[-v1]-v1.19.31.{zip,gz}` (amd64 uses the `-v1` GOAMD64 baseline build). Pinned by SHA-256 (archive **and** extracted binary) in `packages/scripts/bundled-assets.lock.json`. | **GPL-3.0** — Copyright © MetaCubeX. https://github.com/MetaCubeX/mihomo/blob/Alpha/LICENSE. Shipped unmodified as a separate executable (an aggregate, not linked into PAW). **Corresponding source** for the exact bundled version: https://github.com/MetaCubeX/mihomo/tree/v1.19.31 (the tag named in the lock file). |
+| geoip.metadb | GeoIP database (country lookup for routing rules and for the offline node flags). Shipped verbatim from upstream's `Country.mmdb`. | `MetaCubeX/meta-rules-dat`, rolling `latest` release. **Not version-pinned** — verified against upstream's own `Country.mmdb.sha256sum` when the release resolves its one Geo snapshot. See the note below. | **GPL-3.0** (upstream repository). Redistributed unmodified, with attribution; upstream source: https://github.com/MetaCubeX/meta-rules-dat |
+| GeoSite.dat | Domain rule-set database used by the routing rules. Shipped verbatim from upstream (upstream asset `geosite.dat`, stored under the name the core reads). | Same as above, asset `geosite.dat`, verified against `geosite.dat.sha256sum`. | **GPL-3.0** (upstream repository). Redistributed unmodified, with attribution. |
+
+### mihomo core and Geo databases — pinning policy
+
+**The core is version-pinned; the Geo databases deliberately are not.** They are shipped for
+the same reason (to work out of the box without network access) but they are not the same kind of artifact.
+
+*Core.* It is **executed**, and in service mode it is spawned by LocalSystem — a substituted
+binary is privilege escalation, not a data problem. So it is pinned to an immutable upstream
+tag with SHA-256 over both the downloaded archive and the extracted binary, and any mismatch
+fails the build with no waiver. This is also what makes the `Bundled` provenance record in
+`core_trust.rs` meaningful: first run records the core's hash as *known*, and that claim is
+only as good as what the build put in `bundled/`.
+
+*Geo.* `MetaCubeX/meta-rules-dat` publishes **exactly one tag, literally named `latest`**
+(at the time of writing). There is no immutable version to pin to, so a
+checked-in hash would freeze bytes without pinning a version — and would turn every build
+after upstream's next weekly refresh red until someone regenerated the lock. Instead the build
+fetches upstream's own `<asset>.sha256sum` sidecar and requires the bytes to match it, which is
+exactly what the runtime path (`updater.rs::fetch_geo_file`) and the in-app "Update now"
+button already do. Build time now matches runtime rather than being stricter in a way the
+product immediately undoes. These are **data** files, not code.
+
+**GPL-3.0 note.** The `meta-rules-dat` repository is GPL-3.0. What we redistribute are the
+released **data assets** (`Country.mmdb`, `geosite.dat`), unmodified, byte-for-byte, with
+attribution and a link to the upstream project above — not the repository's tooling, and not
+a derived or modified work. They are carried alongside the application as separate files in
+the resource directory and are consumed by mihomo at runtime.
+
+### Linux AppImage — bundled system libraries
+
+The AppImage package also carries unmodified copies of GTK 3, GLib, WebKitGTK and the libraries they
+depend on, taken from Ubuntu 22.04, so that it runs on distributions that do not provide them. These
+libraries are licensed mainly under the LGPL-2.1-or-later; their source code is available from Ubuntu
+(https://packages.ubuntu.com/jammy/ — for example `libgtk-3-0`, `libglib2.0-0`, `libwebkit2gtk-4.1-0`).
+The deb and rpm packages do not carry them and use the libraries installed on the system.
+
+## Embedded Frontend Assets
+
+> Everything under `apps/desktop/src/` ships inside every package (`frontendDist`). These files are
+> vendored there, so they are attributed here rather than through a dependency table.
+
+| Asset | Where | License |
+|---|---|---|
+| CodeMirror 6 (bundled) | `src/vendor/codemirror.esm.js` — the subscription-body editor | MIT — https://github.com/codemirror/dev |
+| SortableJS | `src/vendor/sortable.esm.js` — drag-to-reorder | MIT — https://github.com/SortableJS/Sortable |
+| flag-icons | `src/assets/flags/*.svg` — offline node flags | MIT — https://github.com/lipis/flag-icons |
+| Orbitron (digits subset) | `src/fonts/orbitron-digits-{400,700}.woff2` — traffic readouts | SIL Open Font License 1.1, full text in `src/fonts/OFL.txt` — https://github.com/theleagueof/orbitron |
+| dashboard-icons | `src/assets/unlock-logos/*.svg` (most logos; incl. the preset-group icons `telegram`, `google`, `microsoft`, `apple`) | Apache-2.0 — https://github.com/homarr-labs/dashboard-icons |
+| simple-icons | `src/assets/unlock-logos/{hbo-max,dazn,alibaba,ubisoft,humble-bundle,coinbase,okx,tencent,netease,nbc,tubi,starz,fubo-tv}.svg` | CC0-1.0 — https://github.com/simple-icons/simple-icons |
+| Web3 Icons (token-branded) | `src/assets/unlock-logos/{kraken,crypto-com}.svg` | MIT — https://github.com/0xa3k5/web3icons |
+| Wikimedia Commons | `src/assets/unlock-logos/{iqiyi,rthk,viutv,sling-tv,philo,pluto-tv}.svg` | Public domain (per the Commons file pages) |
+| Wikimedia Commons | `src/assets/unlock-logos/mytv-super.svg` | CC BY 4.0 — `File:MyTV Super.svg`, © Television Broadcasts Limited |
+| Wikimedia Commons | `src/assets/unlock-logos/tvb.svg` | CC BY 4.0 — `File:TVB Peacock logo.svg`, © Television Broadcasts Limited |
+| Supplied by the project owner | `src/assets/unlock-logos/hoy-tv.svg` (wraps the owner's PNG unchanged) | No open license; origin not recorded — trademark of HOY Limited |
+| dashboard-icons | `src/assets/group-icons/*.svg` — proxy-group icons, colour files | Apache-2.0 — https://github.com/homarr-labs/dashboard-icons |
+| simple-icons | `src/assets/group-icons/*.svg` — single-colour proxy-group icons | CC0-1.0 — https://github.com/simple-icons/simple-icons |
+| lobe-icons | `src/assets/group-icons/*.svg` — AI-service proxy-group icons | MIT, Copyright (c) 2023 LobeHub — https://github.com/lobehub/lobe-icons (full license text in `src/assets/group-icons/NOTICE.md`) |
+
+Per-logo sources are listed in `src/assets/unlock-logos/NOTICE.md`; per-file sources of the proxy-group icons
+(which file comes from which set, pinned versions) in `src/assets/group-icons/NOTICE.md`.
+
+## Trademarks
+
+The file licenses above cover the **files only**. The service names and logos shown on the unlock-test
+page (AI, streaming, music, social, gaming, crypto and payment, mainland-China and Hong Kong services)
+and in the flag set remain the **trademarks of their
+respective owners**. They are used nominatively, to identify the service being tested; their use does
+not imply any affiliation with or endorsement by those owners. "Mihomo", "Tauri" and other project
+names are likewise the marks of their owners.
+
+The names 「爪爪」 and "PAW" and the PAW logo are trademarks of JioJioStudio. The GPL licenses the code,
+not the marks (GPL-3.0 section 7(e)): a modified version may be distributed under the GPL, but not
+under these names or with this logo.
+
+## Licenses Summary
+
+| License | Covers |
+|---|---|
+| GPL-3.0-only | PAW itself (full text in `LICENSE`) |
+| MIT | Zephyr, the upstream PAW started from (full notice at the top of this file) |
+| MIT / Apache-2.0 | most Rust crates and JavaScript packages (see the generated tables), CodeMirror, SortableJS, flag-icons (MIT), Web3 Icons (MIT), lobe-icons (MIT), dashboard-icons (Apache-2.0) |
+| LGPL-2.1+ | GTK, GLib, WebKitGTK and related libraries on Linux — linked dynamically; the AppImage carries unmodified copies (see "Linux AppImage" above). The Rust `glib` bindings in the table above are MIT |
+| GPL-3.0 | the mihomo core (separate executable; source link in its row above) and the Geo databases from MetaCubeX/meta-rules-dat — both redistributed unmodified |
+| SIL OFL 1.1 | Orbitron font subset |
+| CC0-1.0 | simple-icons logos |
+| CC BY 4.0 | the myTV SUPER and TVB logos (Wikimedia Commons; attribution in the table above) |
+| Public domain | the iQIYI, RTHK, ViuTV, Sling TV, Philo and Pluto TV logos (Wikimedia Commons) |
+
+License texts: MIT https://opensource.org/licenses/MIT · Apache-2.0 https://www.apache.org/licenses/LICENSE-2.0 ·
+LGPL-2.1 https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html · GPL-3.0 https://www.gnu.org/licenses/gpl-3.0.html ·
+OFL-1.1 https://openfontlicense.org · CC0-1.0 https://creativecommons.org/publicdomain/zero/1.0/

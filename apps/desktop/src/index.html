@@ -1,0 +1,1813 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="bg-transparent h-screen w-screen overflow-hidden">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PAW</title>
+    <link rel="stylesheet" href="tailwind.css" />
+    <!-- Platform class (sync, pre-render) so macOS uses native traffic lights
+         and hides the custom min/max/close without a flash of the wrong buttons.
+
+         ⭐ 这里**只消费**,不判定:真相由 Rust 侧 `platform_bridge()` 插件在任何页面
+         脚本之前注入(lib.rs)。此处不能 import ui/platform.js —— 内联脚本跑在
+         importmap 之前;但读的是同一个全局,仍是同一份真相。 -->
+    <!-- 三端都打平台类 —— 平台专属的设置行由 CSS(`.only-windows` / `.not-linux` /
+         `.not-macos`)在解析期就隐藏,不再等 settings.js 跑完(以前 Mac / Linux 上会先露出一个点了没反应的
+         Windows 专属按钮;initSettings 中途出错则永远露着)。 -->
+    <script>
+        (function () {
+            var os = window.__JJP_OS__;
+            var cls = document.documentElement.classList;
+            if (os === 'macos') cls.add('is-macos');
+            else if (os === 'windows') cls.add('is-windows');
+            else if (os === 'linux') cls.add('is-linux');
+        })();
+    </script>
+    <!-- 主模块靠下面的 import map 解析裸导入。系统网页组件太旧(macOS 上是 Safari 16.4 之前)时
+         主模块加载失败 ⇒ 白屏。这里用普通脚本先查一次,不支持就把整页换成一句说明。 -->
+    <script id="importmap-check">
+        (function () {
+            var S = window.HTMLScriptElement;
+            if (S && typeof S.supports === 'function' && S.supports('importmap')) return;
+            window.__JJP_NO_IMPORTMAP__ = true;
+            function show() {
+                var lang = '';
+                try { lang = localStorage.getItem('lang') || ''; } catch (e) { lang = ''; }
+                if (!lang) lang = String(navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+                var mac = window.__JJP_OS__ === 'macos';
+                var text = lang === 'zh'
+                    ? (mac
+                        ? 'PAW 需要 Safari 16.4 或更高版本的网页组件才能显示界面。请在「系统设置 → 通用 → 软件更新」里更新 Safari 或 macOS，然后重新打开 PAW。'
+                        : 'PAW 的界面需要较新的系统网页组件（支持 import map）。请更新系统后重新打开 PAW。')
+                    : (mac
+                        ? 'PAW needs the Safari 16.4 (or later) web engine to show its window. Update Safari or macOS in System Settings → General → Software Update, then reopen PAW.'
+                        : 'PAW needs a newer system web engine (with import map support) to show its window. Update the system, then reopen PAW.');
+                var box = document.createElement('div');
+                box.id = 'importmap-unsupported';
+                box.setAttribute('role', 'alert');
+                box.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:32px;background:#1f2329;color:#f2f3f5;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:center;';
+                box.textContent = text;
+                document.body.textContent = '';
+                document.body.appendChild(box);
+            }
+            if (document.body) show();
+            else document.addEventListener('DOMContentLoaded', show);
+        })();
+    </script>
+    <script type="importmap">
+    {
+        "imports": {
+            "@jiojiopaw/shared": "./_shared/index.js",
+            "sortablejs": "./vendor/sortable.esm.js",
+            "@cm": "./vendor/codemirror.esm.js"
+        }
+    }
+    </script>
+    <script defer src="js-yaml.min.js"></script>
+    <script type="module" src="main.js" defer></script>
+</head>
+<body class="bg-transparent h-screen w-screen overflow-hidden select-none">
+    <div id="app-main-container" class="w-full h-full flex overflow-hidden p-3 gap-0 transition-all duration-300 relative">
+        <!-- Sidebar -->
+        <nav id="sidebar-nav" class="w-44 flex flex-col items-stretch px-3 py-6 rounded-lg gap-2 relative z-10 backdrop-blur-sm" aria-label="Main navigation">
+            <!-- Brand (moved from the title bar) -->
+            <div class="nav-brand flex items-center gap-2 px-2 pb-4">
+                <svg id="paw-logo" class="paw-logo paw-connecting w-7 h-7 shrink-0" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="paw-logo-title paw-logo-desc">
+                    <title id="paw-logo-title">PAW</title>
+                    <desc id="paw-logo-desc">Connection status</desc>
+                    <g stroke="#111111" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path class="paw-outline" fill="#ffffff" d="M128.3 38.9 C126.9 32.7 129.4 29.0 134.6 26.7 C150.0 20.0 170.3 22.0 185.1 32.9 C199.1 43.2 206.8 59.1 207.4 76.8 C221.1 76.0 233.0 86.6 237.7 102.9 C244.3 125.6 235.1 146.2 216.2 158.2 C212.4 181.0 199.4 201.4 177.7 213.0 C153.8 225.8 104.0 225.7 79.7 212.9 C58.1 201.5 45.2 181.0 41.0 158.1 C23.8 147.5 16.5 126.2 22.0 105.1 C26.8 86.9 40.4 76.6 54.0 77.2 C55.8 60.2 66.8 44.5 83.4 35.2 C99.1 26.5 118.2 27.1 128.3 38.9Z"/>
+                        <ellipse class="paw-toe" fill="#f58db5" cx="106.2" cy="84.3" rx="17.8" ry="22.8" transform="rotate(-7 106.2 84.3)"/>
+                        <ellipse class="paw-toe" fill="#f58db5" cx="160.4" cy="83.8" rx="17.9" ry="23.0" transform="rotate(7 160.4 83.8)"/>
+                        <ellipse class="paw-toe" fill="#f58db5" cx="69.0" cy="127.3" rx="15.8" ry="18.9" transform="rotate(-18 69.0 127.3)"/>
+                        <ellipse class="paw-toe" fill="#f58db5" cx="202.0" cy="127.0" rx="15.9" ry="18.9" transform="rotate(18 202.0 127.0)"/>
+                        <path class="paw-pad" fill="#f58db5" d="M85.2 176.0 C87.9 153.4 107.1 137.2 132.7 137.0 C158.2 136.8 178.0 153.5 180.7 176.1 C182.1 188.0 176.5 195.8 166.6 195.7 C153.7 195.6 145.5 189.5 132.6 189.4 C119.2 189.3 110.7 195.5 97.7 196.3 C88.2 196.9 83.7 188.7 85.2 176.0Z"/>
+                    </g>
+                </svg>
+                <span class="nav-brand-text text-base font-normal text-[var(--text-primary)] tracking-wide whitespace-nowrap" data-i18n="appBrandName">PAW</span>
+            </div>
+            <!-- 窄窗口:中间这段导航在矮窗口里滚动、上下淡出;皮肤 / 设置 / 页脚固定在底部。
+                 `-mx-3 px-3` 给选中项的描边与阴影留出位置(滚动容器会裁掉溢出的部分)。 -->
+            <div id="sidebar-scroll" class="nav-scroll flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto overflow-x-hidden -mx-3 px-3 -my-1 py-1">
+            <button data-nav="home" data-i18n-title="home" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-all duration-300 bg-[var(--jiojiopaw-bg-muted)] text-[var(--text-primary)] shadow-lg ring-1 ring-[var(--jiojiopaw-border-strong)]" aria-current="page">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="home">Home</span>
+            </button>
+            <button data-nav="proxies" data-i18n-title="proxies" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="proxies">Proxies</span>
+            </button>
+            <button data-nav="subscriptions" data-i18n-title="subscriptions" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m3 15 2 2 4-4"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="subscriptions">Subscriptions</span>
+            </button>
+            <button data-nav="nodes" data-i18n-title="nodesTab" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="nodesTab">Nodes</span>
+            </button>
+            <!-- 「分组规则」排在「节点组合」之后、「连接详情」之前(内部标识仍是 rules) -->
+            <button data-nav="rules" data-i18n-title="rulesPage" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 6h3a3 3 0 0 1 3 3v.5"/><path d="M8.5 18h3a3 3 0 0 0 3-3v-.5"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="rulesPage">Group Rules</span>
+            </button>
+            <button data-nav="connections" data-i18n-title="connections" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <!-- 只动外层 —— 两个圆点各在自己的一层 svg 里,动的是这一层的位移 / 透明度(交给合成器);
+                     连线是静态虚线(以前动的是 SVG 线条偏移与圆点位置,侧栏每帧重绘)。 -->
+                <span class="conn-nav-icon">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <!-- Left node (client) -->
+                        <circle cx="5" cy="12" r="2.5"/>
+                        <!-- Right node (destination) -->
+                        <circle cx="19" cy="12" r="2.5"/>
+                        <!-- Connection line -->
+                        <path d="M7.5 12h9" stroke-dasharray="3 3"/>
+                    </svg>
+                    <svg class="conn-nav-dot conn-dot-1 w-5 h-5" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="12" r="0.8" fill="currentColor"/></svg>
+                    <svg class="conn-nav-dot conn-dot-2 w-5 h-5" viewBox="0 0 24 24" aria-hidden="true"><circle cx="13.5" cy="12" r="0.8" fill="currentColor"/></svg>
+                </span>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="connections">Connections</span>
+            </button>
+            <button data-nav="proxychain" data-i18n-title="proxyChain" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="proxyChain">Proxy Chain</span>
+            </button>
+            <!-- 「IP 优选」排在「链式代理」之后、「解锁测试」之前(界面稿第六版) -->
+            <button data-nav="ipopt" data-i18n-title="ipoptPage" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="ipoptPage">IP 优选</span>
+            </button>
+            <button data-nav="unlock" data-i18n-title="unlockTest" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="unlockTest">解锁测试</span>
+            </button>
+            <button data-nav="logs" data-i18n-title="logs" class="relative w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="4 17 10 11 4 5"/>
+                    <line x1="12" y1="19" x2="20" y2="19"/>
+                </svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="logs">Logs</span>
+                <span class="nav-badge hidden w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>
+            </button>
+            </div>
+            <!-- 图片皮肤子页面(个性化,和「系统设置」放在一起) -->
+            <button data-nav="skin" data-i18n-title="skin" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="skin">Skins</span>
+            </button>
+            <button data-nav="settings" data-i18n-title="settings" class="w-full h-10 flex items-center justify-start gap-3 px-3 rounded-md cursor-pointer transition-colors duration-300 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--jiojiopaw-bg-muted)]">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span class="text-sm font-normal whitespace-nowrap" data-i18n="settings">Settings</span>
+            </button>
+            <!-- Footer block: studio credit and version stacked as ONE nav child. The nav is
+                 `gap-2`, so leaving the version row as its own child would force an 8px gutter
+                 between the two lines; wrapping them means that gap only applies above the block
+                 and the two lines sit tight. `.nav-footer` itself and the pinned collapse toggle
+                 are unchanged. -->
+            <div class="nav-footer-block flex flex-col items-stretch">
+                <!-- Footer: studio credit centered in nav; collapse toggle pinned right (position unchanged). Text hides on collapse. -->
+                <div class="nav-footer relative flex items-center justify-center h-6">
+                    <span class="nav-studio-text text-xs font-normal text-[var(--text-muted)] tracking-wide whitespace-nowrap select-none">JioJioStudio™</span>
+                    <button id="sidebar-collapse-toggle" type="button" class="h-6 w-6 shrink-0 flex items-center justify-center absolute right-0 top-0 cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] active:text-accent transition-colors" aria-label="Toggle sidebar" aria-expanded="true" data-i18n-title="toggleSidebar">
+                        <svg class="collapse-chevron w-4 h-4 transition-transform duration-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                    </button>
+                </div>
+                <!-- Version line, directly under the studio credit. `h-3.5` == the text-2xs line box
+                     (10px × 1.4 = 14px), so the row adds no slack of its own and the only separation
+                     is `.nav-footer`'s own 4px of vertical centring slack. Filled at runtime from
+                     `get_app_version` (Cargo.toml, the single version authority; tauri.conf.json no longer
+                     declares one). A number hard-coded here would drift from it. -->
+                <div class="nav-version-row flex items-center justify-center h-3.5 select-none">
+                    <span id="nav-app-version" class="nav-version-text text-2xs font-normal text-[var(--text-muted)] tracking-wide whitespace-nowrap"></span>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Area -->
+        <div class="flex-1 flex flex-col min-w-0 relative z-10">
+            <!-- Title Bar -->
+            <div data-tauri-drag-region class="h-10 min-h-[40px] flex items-center justify-end pl-4 select-none cursor-grab active:cursor-grabbing">
+                <div class="flex items-center">
+                    <button id="pin-btn" class="win-ctrl-btn" aria-label="Toggle always on top">
+                        <svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+                    </button>
+                    <button id="min-btn" class="win-ctrl-btn" aria-label="Minimize">
+                        <svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    </button>
+                    <button id="max-btn" class="win-ctrl-btn" aria-label="Maximize">
+                        <svg class="win-max-icon w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="1"></rect></svg>
+                        <svg class="win-restore-icon w-[13px] h-[13px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="1"></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path></svg>
+                    </button>
+                    <button id="close-btn" class="win-ctrl-btn win-ctrl-close" aria-label="Close window">
+                        <svg class="w-[15px] h-[15px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Dashboard Page -->
+            <div data-page="home" class="flex-1 flex flex-col p-8 gap-4 overflow-y-auto custom-scrollbar relative">
+
+                <!-- Row 1: 状态 — speeds · current selection · traffic (fieldset-titled) -->
+                <fieldset class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-2 relative z-10">
+                    <legend class="px-1.5">
+                        <span class="px-2 py-0.5 rounded-md bg-[var(--jiojiopaw-bg-muted)] text-sm font-normal text-[var(--text-primary)]" data-i18n="dashStatusTitle">Status</span>
+                    </legend>
+                <div class="grid grid-cols-[minmax(200px,1.1fr)_minmax(180px,0.9fr)_minmax(0,1.4fr)] gap-3 relative z-10">
+
+                    <!-- Speeds — horizontal DOWN | UP; labels on top; Orbitron digital readout -->
+                    <div class="glass-card p-5 flex items-center justify-center">
+                        <div class="grid grid-cols-2 gap-4 w-full">
+                            <!-- 标签与单位从 text-2xs(10px) 提到 text-xs(12px)。纯可读性，
+                                 不承担任何高度适配职责 —— 本卡内容 110px 仍远低于行高 132px(由右侧
+                                 流量卡的 min-h 钉死)，grid 的 stretch 负责对齐。全局禁粗体，只动字号。 -->
+                            <div class="flex flex-col items-center gap-1 min-w-0">
+                                <span class="text-xs font-normal uppercase tracking-widest text-[var(--text-muted)]">DOWN</span>
+                                <span id="speed-down-val" class="speed-digital text-3xl text-[var(--speed-down)] leading-none">0.00</span>
+                                <span id="speed-down-unit" class="text-xs font-normal text-[var(--text-muted)] whitespace-nowrap">KB/s</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1 min-w-0">
+                                <span class="text-xs font-normal uppercase tracking-widest text-[var(--text-muted)]">UP</span>
+                                <span id="speed-up-val" class="speed-digital text-3xl text-[var(--speed-up)] leading-none">0.00</span>
+                                <span id="speed-up-unit" class="text-xs font-normal text-[var(--text-muted)] whitespace-nowrap">KB/s</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Current selection — icon + value rows: 类型 / 订阅 / 节点 / 控制组 — see Docs/客户端/28
+                         控制组从节点行拆出独占一行 —— 原本节点行要塞下
+                         图标+国旗+节点名+控制组+ⓘ，挤到看不清。
+                         同时**整删「类型」行**(订阅链接/文件/节点订阅)：那是用户自己选的、自己记得的
+                         信息，占一整行不值。⇒ 行数仍是 3，字号仍是 14px，padding/gap 保持 p-5/gap-2
+                         的原值 ⇒ 卡内容 40 + 3×20 + 2×8 = 116px，与改造前**逐像素相同**，
+                         行高仍由右侧流量卡的 min-h-[132px] 钉死。三张卡外框一律不动。 -->
+                    <div class="glass-card p-5 flex flex-col justify-center gap-2 min-w-0">
+                        <!-- ① 订阅: folder 图标 · 值为跑马灯容器(hover 滚动,受 node_scroll 控制)
+                             ⚠ 这一行装的是**订阅/配置文件名**(profileDisplayLabel)，不是分组。key 原名
+                             `dashSelGroupLabel` 与内容不符，随控制组行一并正名，免得两个 key
+                             读起来是同一个概念 —— 之前的病正是「一个名字装三个概念」。 -->
+                        <div class="group flex items-center gap-2 min-w-0">
+                            <svg data-i18n-title="dashSelProfileLabel" title="订阅" class="shrink-0 w-4 h-4 text-[var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                            <div id="dash-sel-group" class="min-w-0 overflow-hidden text-sm font-normal text-[var(--text-secondary)]"><span class="truncate block">—</span></div>
+                        </div>
+                        <!-- ② 控制组: 没有它，下面那个节点名会被读成「我的出口」——
+                             而那句话只对「没被规则命中的流量」成立。加上它，两行合起来的含义变成
+                             「控制组 X 现在是 Y」，任何时候都为真。全局模式下显示整条委托链（GLOBAL › Proxies）。
+                             ⇒ 组在节点**之上**：读法是「哪个组 → 它现在指向哪个节点」，先给条件再给答案。
+                             独占一行后去掉了 max-w-[8rem] —— 那个宽度上限正是 `GLOBAL › Proxies`
+                             这类链路显示不全的原因，而它是真机验收项之一。
+                             整行(而非仅文本)由 proxies.js 按有无链路整体显隐，免得留下一个孤儿图标。 -->
+                        <div id="current-node-group-row" class="flex items-center gap-2 min-w-0 hidden">
+                            <svg data-i18n-title="dashSelControlGroupLabel" title="控制组" class="shrink-0 w-4 h-4 text-[var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                            <span id="current-node-group" class="min-w-0 truncate text-sm font-normal text-[var(--text-muted)]"></span>
+                        </div>
+                        <!-- ③ 节点: server 图标 + flag(独立元素,由 proxies.js 维护,勿并入节点 span) + 叶子节点(跑马灯容器) -->
+                        <div class="group flex items-center gap-2 min-w-0">
+                            <svg data-i18n-title="dashSelNodeLabel" title="节点" class="shrink-0 w-4 h-4 text-[var(--text-muted)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></svg>
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <img id="current-node-flag" class="shrink-0 w-4 h-3 rounded-[1px] object-cover hidden" alt="">
+                                <div id="current-node-name" data-group="" class="min-w-0 overflow-hidden text-sm font-normal text-[var(--text-primary)]"><span class="truncate block">Loading...</span></div>
+                            </span>
+                            <!-- IP 信息卡入口:点击弹出当前出口 IP 信息 -->
+                            <button id="dash-ip-info-btn" type="button" data-i18n-title="ipInfoTitle" title="IP 信息" class="ml-auto shrink-0 inline-flex items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Real-time traffic — liquid wave (upload above / download below the centre line), no visual legend -->
+                    <div class="glass-card p-4 relative overflow-hidden flex flex-col min-h-[132px]">
+                        <span id="traffic-chart-label" class="sr-only" data-i18n="traffic">Real-time Traffic</span>
+                        <div class="flex-1 relative w-full min-h-[100px]">
+                            <canvas id="trafficChart" class="absolute inset-0 w-full h-full" role="img" aria-labelledby="traffic-chart-label"></canvas>
+                        </div>
+                    </div>
+                </div>
+                </fieldset>
+                
+
+                <!-- Row 2: 控制 — two-column switch grid (fieldset-titled) -->
+                <fieldset class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-2 relative z-10">
+                    <legend class="px-1.5">
+                        <span class="px-2 py-0.5 rounded-md bg-[var(--jiojiopaw-bg-muted)] text-sm font-normal text-[var(--text-primary)]" data-i18n="dashControlTitle">Controls</span>
+                    </legend>
+                <div class="grid grid-cols-2 gap-2 relative z-10 pb-2">
+
+                    <!-- LEFT column: connection & proxy -->
+                    <div class="glass-card p-5 space-y-2.5">
+                        <!-- System Proxy -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="sysProxy">System Proxy Control</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="sys-proxy-toggle"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Proxy Mode -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="mode">Proxy Mode</p>
+                            </div>
+                            <div id="mode-selector-container" class="relative grid grid-cols-3 items-stretch p-1 bg-[var(--jiojiopaw-bg-muted)] rounded-lg border border-[var(--jiojiopaw-border-subtle)] h-8 w-[170px] shrink-0 transition-all duration-300">
+                                <div id="mode-slider" class="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] bg-[var(--accent-primary)] rounded-sm shadow-sm transition-all duration-300 ease-out will-change-transform"></div>
+                                <button data-mode="rule" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="modeRule">Rule</button>
+                                <button data-mode="global" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="modeGlobal">Global</button>
+                                <button data-mode="direct" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="modeDirect">Direct</button>
+                            </div>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- TUN -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="tunMode">TUN Mode</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="tun-proxy-toggle"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Allow LAN -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2" ry="2"/><rect x="2" y="14" width="20" height="8" rx="2" ry="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="allowLan">Allow LAN</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-allow-lan"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- IPv6 -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="ipv6Support">IPv6 Support</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-ipv6"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Failover — 连接行为(当前节点连续失败时自动换节点),属本栏「连接与代理」。
+                             原在 设置→代理行为;与「统一延迟」对调 —— 后者是测速口径,归右栏。 -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <!-- 故障转移图标。行业惯例是自动转换开关(ATS)的图形语言:
+                                     **主用与备用必须被区分开**。旧图标画的是两个端点之间两条一模一样的路径 ——
+                                     那读作「随机 shuffle / 交换」,而 shuffle 语义在本项目里已被 Auto-UrlTest 占了,
+                                     指向错误含义比平庸更糟。现在:主路走到 ✕ 断掉,备路从断点前分出、带箭头接管。
+                                     ⛔ 改动前请先想清楚「主备如何区分」,不要退回成两条等价的线。 -->
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h6"/><path d="m10 6 4 4"/><path d="m14 6-4 4"/><path d="M6 8v5a3 3 0 0 0 3 3h9"/><path d="m15 13 3 3-3 3"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="failover">Failover</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-failover"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Port Settings -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="portSettings">Port Settings</p>
+                            </div>
+                            <button id="port-config-btn" class="shrink-0 text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1">
+                                <span id="current-port-display">7890</span>
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT column: app behaviour & interface (incl. the two latency-display knobs).
+                         两栏各 7 行,且 Windows/macOS 现在长得一样 —— 平台专属项(UWP 环回免除)
+                         已移入 设置→系统与兼容性,不再让控制台在 macOS 上少一行。 -->
+                    <div class="glass-card p-5 space-y-2.5">
+                        <!-- Launch at Login -->
+                        <div id="row-autostart" class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="autostart">Launch at Login</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-autostart"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Hide on Close -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M12 4v9"/><path d="m8 9 4 4 4-4"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="minToTray">Hide on Close</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-close-tray"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Lightweight Mode -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/><line x1="17.5" y1="15" x2="9" y2="15"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="lightweightMode">Lightweight Mode</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-lightweight-mode"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- 「托盘速率显示」已移到 系统设置 → 外观。
+                             它是外观偏好,不是连接行为;控制台首页只留初学者天天要动的开关。 -->
+                        <!-- Node Name Scroll -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16"/><path d="M4 6h16"/><path d="M4 18h16"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="nodeScrolling">Node Name Scroll</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-node-scroll"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Unified Delay — 测速口径(扣掉握手 RTT 让不同协议可比),与下面的
+                             「隐藏超时节点」同属测速一组。从左栏移入,与「故障转移」对调。 -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="unifiedDelay">Unified Delay</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-unified-delay" checked><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Hide Timeout Nodes -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="hideTimeout">Hide Timeout Nodes</p>
+                            </div>
+                            <label class="ios-switch shrink-0"><input type="checkbox" id="setting-hide-timeout"><span class="switch-slider"></span></label>
+                        </div>
+                        <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                        <!-- Theme -->
+                        <div class="flex items-center justify-between gap-2 min-h-8">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2Z"/></svg></span>
+                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="theme">Theme</p>
+                            </div>
+                            <div id="setting-theme-mode-container" class="relative grid grid-cols-3 items-stretch p-1 bg-[var(--jiojiopaw-bg-muted)] rounded-lg border border-[var(--jiojiopaw-border-subtle)] h-8 w-[170px] shrink-0 transition-all duration-300">
+                                <div id="setting-theme-mode-slider" class="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/3)] bg-[var(--accent-primary)] rounded-sm shadow-sm transition-all duration-300 ease-out will-change-transform"></div>
+                                <button data-theme-mode="light" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="themeLight">Light</button>
+                                <button data-theme-mode="dark" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="themeDark">Dark</button>
+                                <button data-theme-mode="pink" class="relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors" data-i18n="themePink">Pink</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                </fieldset>
+            </div>
+
+            <!-- Nodes Page -->
+            <div data-page="nodes" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative">
+                <header class="flex items-center justify-between relative z-10 shrink-0">
+                    <h2 class="sr-only" data-i18n="nodesTab">Nodes</h2>
+                    <!-- 「节点组合」页的两个子标签,与运行日志页同一种「标签当标题」 -->
+                    <div class="flex items-center gap-4">
+                        <div class="log-tab-group flex items-center gap-2" role="tablist">
+                            <button id="nodes-tab-groups" type="button" role="tab" aria-selected="true" class="log-tab-btn active transition-colors" data-i18n="nodesTabGroups">Node groups</button>
+                            <button id="nodes-tab-combos" type="button" role="tab" aria-selected="false" class="log-tab-btn transition-colors" data-i18n="nodesTabCombos">Combined</button>
+                            <button id="nodes-tab-ipopt" type="button" role="tab" aria-selected="false" class="log-tab-btn transition-colors" data-i18n="nodesTabIpopt">IP Optimize</button>
+                        </div>
+                    </div>
+                    <div id="nodes-combos-toolbar" class="hidden">
+                        <div class="flex items-center gap-2">
+                            <button id="combo-collapse-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="collapseAll">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>
+                                <span class="sr-only" data-i18n="collapseAll">Collapse all</span>
+                            </button>
+                            <button id="combo-test-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="comboTestAll">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                                <span class="sr-only" data-i18n="comboTestAll">Test latency</span>
+                            </button>
+                            <button id="combo-add-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="comboNew">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                                <span class="sr-only" data-i18n="comboNew">New combined subscription</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="nodes-ipopt-toolbar" class="hidden">
+                        <div class="flex items-center gap-2">
+                            <button id="ipopt-collapse-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="collapseAll">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>
+                                <span class="sr-only" data-i18n="collapseAll">Collapse all</span>
+                            </button>
+                            <button id="ipopt-nodes-test-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="ipoptNodesTestAll">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                                <span class="sr-only" data-i18n="ipoptNodesTestAll">Test latency</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="nodes-groups-toolbar">
+                    <div class="flex items-center gap-2">
+                        <button id="node-collapse-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="collapseAll">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>
+                            <span class="sr-only" data-i18n="collapseAll">Collapse all</span>
+                        </button>
+                        <button id="node-group-add-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="nodeGroupNew">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>
+                            <span class="sr-only" data-i18n="nodeGroupNew">New Group</span>
+                        </button>
+                        <button id="node-test-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="nodeTestAll">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                            <span class="sr-only" data-i18n="nodeTestAll">Test latency</span>
+                        </button>
+                        <button id="node-clear-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="nodeClearAll">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            <span class="sr-only" data-i18n="nodeClearAll">Clear</span>
+                        </button>
+                        <button id="node-import-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="importNodes">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                            <span class="sr-only" data-i18n="importNodes">Import Nodes</span>
+                        </button>
+                    </div>
+                    </div>
+                </header>
+
+                <div id="nodes-list" class="flex-1 overflow-y-auto grid [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))] gap-2.5 content-start pr-2 pt-2 -mt-2 -mb-8 custom-scrollbar relative z-10">
+                    <!-- Imported nodes will be rendered here -->
+                </div>
+                <!-- 组合订阅(引用清单;节点来自节点分组与订阅) -->
+                <div id="combos-list" class="flex-1 overflow-y-auto pr-2 pt-2 -mt-2 -mb-8 custom-scrollbar relative z-10" style="display: none"></div>
+                <!-- IP 优选订阅的节点(新增与重跑仍在 IP 优选页) -->
+                <div id="ipopt-nodes-list" class="flex-1 overflow-y-auto pr-2 pt-2 -mt-2 -mb-8 custom-scrollbar relative z-10" style="display: none"></div>
+            </div>
+
+            <!-- Subscriptions Page -->
+            <div data-page="subscriptions" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative">
+
+                <header class="flex items-center justify-between relative z-10 shrink-0">
+                    <div>
+                        <h2 class="page-title" data-i18n="subscriptions">Subscriptions</h2>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <!-- Subscription toolbar: icon-only + i18n tooltip (matches proxy page) -->
+                        <!-- Override editor entry moved to the 扩展配置 (Extended Config) Hub · Tab ② -->
+                        <!-- 与导入节点页同一个「全部折叠 / 展开」按钮,放在最左。 -->
+                        <button id="sub-collapse-all-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="collapseAll">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>
+                            <span class="sr-only" data-i18n="collapseAll">Collapse all</span>
+                        </button>
+                        <button id="update-all-sub-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="updateAll">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                            <span class="sr-only" data-i18n="updateAll">Update All</span>
+                        </button>
+                        <button id="import-sub-file-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="importSubFile">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M2 15h10"/><path d="m9 18 3-3-3-3"/></svg>
+                            <span class="sr-only" data-i18n="importSubFile">Import File</span>
+                        </button>
+                        <!-- 识别二维码(剪贴板图片或图片文件)。订阅地址 ⇒ 预填「添加订阅」。 -->
+                        <button id="sub-qr-scan-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="qrScan">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4" rx="0.5"/><path d="M17 7v4"/><path d="M13 13h4v4"/><path d="M7 17h2"/></svg>
+                            <span class="sr-only" data-i18n="qrScan">Scan QR code</span>
+                        </button>
+                        <button id="add-sub-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="add">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
+                            <span class="sr-only" data-i18n="add">Add</span>
+                        </button>
+                    </div>
+                </header>
+
+                <div id="configs-list" class="flex-1 overflow-y-auto flex flex-col gap-3 pr-2 pt-2 -mt-2 -mb-8 custom-scrollbar relative z-10">
+                    <!-- Subscriptions will be rendered here -->
+                </div>
+            </div>
+
+            <!-- Proxies Page -->
+            <div data-page="proxies" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative">
+
+                <header class="flex items-center justify-between gap-4 relative z-10 shrink-0">
+                    <div class="flex items-center gap-4 flex-1 min-w-0">
+                        <h2 class="page-title shrink-0" data-i18n="proxies">Proxies</h2>
+                    </div>
+                    <div id="proxy-toolbar" class="flex items-center gap-3 shrink-0">
+                        <!-- Latency test + hide-timeout are per-group only (each group header). Only the smart "select best" lives in this toolbar (hidden unless smart mode). -->
+                        <!-- The node-sort control moved to each GROUP HEADER (CVR-style,
+                             图2). No global sort button in the toolbar. -->
+
+                        <!-- 「显示 / 隐藏分组」:只影响显示;按钮右上角的小数字 = 隐藏了几个。 -->
+                        <button id="group-visibility-btn" class="proxy-tool-btn relative flex items-center justify-center w-8 h-8" data-i18n-title="groupVisibility" style="display: none">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>
+                            <span id="group-hidden-count" class="pg-hidden-count" hidden></span>
+                            <span class="sr-only" data-i18n="groupVisibility">Show / hide groups</span>
+                        </button>
+                        <!-- 「恢复订阅分组顺序」:清掉手动顺序与置顶,隐藏不动。图标 = 列表 + 回转箭头,
+                             与旁边「恢复订阅默认选择」那个单独的回转箭头区分开。 -->
+                        <button id="restore-group-order-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="restoreGroupOrder" style="display: none">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H3"/><path d="M7 12H3"/><path d="M7 18H3"/><path d="M12 18a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L11 14"/><path d="M11 10v4h4"/></svg>
+                            <span class="sr-only" data-i18n="restoreGroupOrder">Restore subscription group order</span>
+                        </button>
+
+                        <!-- 「恢复订阅默认选择」。它是本页的动作而不是设置项，因为
+                             它作用于当前订阅的各个策略组，而用户看着这一页就能确认改了什么。
+                             一直显示;没有可恢复的就只提示「所有分组已经是订阅默认值」(proxies.js)。 -->
+                        <button id="reset-selections-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="resetSelections" style="display: none">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                            <span class="sr-only">Reset</span>
+                        </button>
+
+                        <!-- Smart Select Best Button -->
+                        <button id="select-best-btn" class="proxy-tool-btn flex items-center justify-center w-8 h-8" data-i18n-title="selectBest" style="display: none">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                            <span class="sr-only">Best</span>
+                        </button>
+                    </div>
+                </header>
+                <!-- Container added p-4 to prevent 3D scale clipping -->
+                <!-- ⛔ 不要把 `pt-2 -mt-2` 加回来：它们布局上互相抵消（+8 / -8），只为给顶部留
+                     8px 溢出余量；但 Chromium 的 `position: sticky; top: 0` 是钉在滚动容器的
+                     **内容盒**顶边，不是内边距盒 ⇒ 那 8px 内边距带永远露在分组头上面，
+                     卡片从那里滑过去就看得见（2026-08-18 真机报红；实测：padding-top
+                     0/8/24/40px 对应漏光带 0/8/24/40px，1:1）。
+                     ⚠ 不用 `top: -0.5rem` 去抵消：那依赖「Chromium 钉在内容盒」这一条，
+                     而 mac 的 WKWebView / Linux 的 WebKitGTK **未实测** ⇒ 去掉 padding
+                     才是引擎无关的。顶部也不需要那 8px：最上面的元素是分组头，它不缩放。 -->
+                <div id="proxies-list" role="listbox" aria-label="Proxy Nodes" class="flex flex-col gap-2 flex-1 min-h-0 overflow-y-auto pr-2 -mb-8 custom-scrollbar relative z-10">
+                    <!-- Group accordion sections injected here -->
+                </div>
+                <!-- CFW-style group quick-jump nav: collapsed first-char chips on the
+                     right edge; hover-expands to full names; click scrolls to group.
+                     Populated by renderGroupNav(); hidden when < 2 groups. -->
+                <nav id="proxy-group-nav" class="proxy-group-nav hidden" aria-label="Jump to group"></nav>
+            </div>
+
+            <!-- Connections Page (HTML injected by connections.js module) -->
+            <!-- 「分组规则」页,由 ui/rules/group-rules-page.js 渲染 -->
+            <div data-page="rules" class="flex-1 hidden flex flex-col p-8 gap-4 overflow-hidden relative"></div>
+            <div data-page="connections" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative"></div>
+
+            <!-- Logs Page (HTML injected by logs.js module) -->
+            <div data-page="logs" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative"></div>
+
+            <!-- Proxy Chain Page (HTML injected by ui/proxy-chain.js module) -->
+            <div data-page="proxychain" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative"></div>
+            <!-- 「IP 优选」页(WARP / 前置节点 / Cloudflare IP),整页由 ui/ip-optimize.js 画 -->
+            <div data-page="ipopt" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative text-[var(--text-primary)]"></div>
+            <div data-page="unlock" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative"></div>
+
+            <!-- ⛔ 「扩展配置」页已整页删除(导航按钮、页面容器、
+                 ext-config.js、三条模板命令、58 个 i18n 键一起)。节点分组与链式代理
+                 都用内置的 5 条默认规则,GUI 上不再有任何分流配置。
+                 ⚠ 别在这里写出它当年的 data-page 值 —— 判据是字面量扫描,
+                 注释里提一次就会把它自己判红(本轮就撞过一次)。 -->
+
+            <!-- Skin Page · 图片皮肤。选中后切到用户不可选的「皮肤主题」。 -->
+            <div data-page="skin" class="flex-1 hidden flex flex-col p-8 gap-6 overflow-hidden relative">
+                <header class="flex items-center justify-between relative z-10 shrink-0">
+                    <div>
+                        <h2 class="page-title" data-i18n="skin">Skins</h2>
+                    </div>
+                </header>
+                <div id="skin-page" class="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-5 pr-1 pt-1 relative z-10">
+                    <fieldset class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-2 relative z-10">
+                        <legend class="px-1.5"><span class="px-2 py-0.5 rounded-md bg-[var(--jiojiopaw-bg-muted)] text-sm font-normal text-[var(--text-primary)]" data-i18n="skinPresets">Preset skins</span></legend>
+                        <div class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(200px,1fr))] pt-1">
+                            <button type="button" data-skin="" class="skin-card glass-card" aria-pressed="true">
+                                <span class="skin-thumb skin-thumb-empty"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg></span>
+                                <span class="skin-card-meta">
+                                    <span class="skin-card-name" data-i18n="skinNone">No skin</span>
+                                    <span class="skin-card-sub" data-i18n="skinNoneSub">Use the theme colours</span>
+                                </span>
+                            </button>
+                            <button type="button" data-skin="builtin:bunny" class="skin-card glass-card" aria-pressed="false">
+                                <span class="skin-thumb"><img src="assets/skins/bunny.webp" alt="" loading="lazy"></span>
+                                <span class="skin-card-meta">
+                                    <span class="skin-card-name" data-i18n="skinBunny">Bunny outing</span>
+                                    <span class="skin-card-sub"><span class="skin-dot" data-skin-dot="builtin:bunny"></span><span data-i18n="skinToneDark">Dark text</span></span>
+                                </span>
+                            </button>
+                            <button type="button" data-skin="builtin:eyecare" class="skin-card glass-card" aria-pressed="false">
+                                <span class="skin-thumb"><img src="assets/skins/eyecare.webp" alt="" loading="lazy"></span>
+                                <span class="skin-card-meta">
+                                    <span class="skin-card-name" data-i18n="skinEyecare">Easy green</span>
+                                    <span class="skin-card-sub"><span class="skin-dot" data-skin-dot="builtin:eyecare"></span><span data-i18n="skinToneDark">Dark text</span></span>
+                                </span>
+                            </button>
+                            <button type="button" data-skin="builtin:doraemon" class="skin-card glass-card" aria-pressed="false">
+                                <span class="skin-thumb"><img src="assets/skins/doraemon.webp" alt="" loading="lazy"></span>
+                                <span class="skin-card-meta">
+                                    <span class="skin-card-name" data-i18n="skinDoraemon">Doraemon</span>
+                                    <span class="skin-card-sub"><span class="skin-dot" data-skin-dot="builtin:doraemon"></span><span data-i18n="skinToneLight">Light text</span></span>
+                                </span>
+                            </button>
+                        </div>
+                    </fieldset>
+                    <fieldset class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-2 relative z-10">
+                        <legend class="px-1.5"><span class="px-2 py-0.5 rounded-md bg-[var(--jiojiopaw-bg-muted)] text-sm font-normal text-[var(--text-primary)]" data-i18n="skinMine">My image</span></legend>
+                        <div class="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(200px,1fr))] pt-1">
+                            <!-- 三格「我的图片」(已导入的,新的在前;空位点了也是导入),由 ui/skin-page.js 画。
+                                 `contents` ⇒ 格子与「导入图片」同在一张网格里,和上面一排预设皮肤对齐。 -->
+                            <div id="skin-custom-slots" class="contents"></div>
+                            <button type="button" id="skin-import-card" class="skin-card skin-card-import glass-card">
+                                <span class="skin-thumb skin-thumb-empty"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/><path d="M19 3v6M16 6h6"/></svg></span>
+                                <span class="skin-card-meta">
+                                    <span class="skin-card-name" data-i18n="skinImport">Import image</span>
+                                    <span class="skin-card-sub" data-i18n="skinImportSub">Click to import an image</span>
+                                </span>
+                            </button>
+                        </div>
+                        <p class="mt-3 text-2xs text-[var(--text-muted)] leading-relaxed" data-i18n="skinHint">Recommended resolution: 2560 × 1600 or higher. Up to 3 images.</p>
+                    </fieldset>
+                    <fieldset id="skin-detail" class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-2 relative z-10 hidden">
+                        <legend class="px-1.5"><span class="px-2 py-0.5 rounded-md bg-[var(--jiojiopaw-bg-muted)] text-sm font-normal text-[var(--text-primary)]" data-i18n="skinDisplay">Display</span></legend>
+                        <div class="flex flex-col pt-1">
+                            <div class="flex items-center justify-between gap-3 min-h-9">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/></svg></span>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="skinCardOpacity">Card transparency</p>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-2xs text-[var(--text-secondary)] w-9 text-right tabular-nums" id="skin-card-opacity-val">70%</span>
+                                    <input type="range" id="skin-card-opacity" min="45" max="100" value="70" class="w-44 h-1 bg-[var(--jiojiopaw-bg-muted)] rounded-full appearance-none cursor-pointer accent-accent">
+                                </div>
+                            </div>
+                            <!-- 卡片背后的模糊 —— 0 通透、20 磨砂;默认 6(ui/skin-contrast.js DEFAULT_CARD_BLUR)。 -->
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                            <div class="flex items-center justify-between gap-3 min-h-9">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 9h.01M12 9h.01M16 9h.01M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01"/></svg></span>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="skinCardBlur">Card blur</p>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-2xs text-[var(--text-secondary)] w-9 text-right tabular-nums" id="skin-card-blur-val">6px</span>
+                                    <input type="range" id="skin-card-blur" min="0" max="20" value="6" class="w-44 h-1 bg-[var(--jiojiopaw-bg-muted)] rounded-full appearance-none cursor-pointer accent-accent">
+                                </div>
+                            </div>
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                            <div class="flex items-center justify-between gap-3 min-h-9">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="2 3"/></svg></span>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="skinBlur">Image blur</p>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-2xs text-[var(--text-secondary)] w-9 text-right tabular-nums" id="skin-blur-val">0px</span>
+                                    <input type="range" id="skin-blur" min="0" max="20" value="0" class="w-44 h-1 bg-[var(--jiojiopaw-bg-muted)] rounded-full appearance-none cursor-pointer accent-accent">
+                                </div>
+                            </div>
+                            <div id="skin-text-row" class="hidden">
+                                <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                                <div class="flex items-center justify-between gap-3 min-h-9">
+                                    <div class="flex items-center gap-3 min-w-0">
+                                        <span class="shrink-0 text-[var(--text-secondary)]"><svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></span>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="skinText">Text colour</p>
+                                    </div>
+                                    <div class="flex items-stretch p-1 bg-[var(--jiojiopaw-bg-muted)] rounded-lg border border-[var(--jiojiopaw-border-subtle)] h-8 gap-1">
+                                        <button type="button" data-skin-text="auto" class="relative z-10 h-full px-3 flex items-center justify-center text-center leading-none text-xs font-normal skin-seg" aria-pressed="true" data-i18n="skinTextAuto">Auto</button>
+                                        <button type="button" data-skin-text="light" class="relative z-10 h-full px-3 flex items-center justify-center text-center leading-none text-xs font-normal skin-seg" aria-pressed="false" data-i18n="skinTextLight">Light</button>
+                                        <button type="button" data-skin-text="dark" class="relative z-10 h-full px-3 flex items-center justify-center text-center leading-none text-xs font-normal skin-seg" aria-pressed="false" data-i18n="skinTextDark">Dark</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </fieldset>
+                </div>
+            </div>
+
+            <!-- Settings Page -->
+            <div data-page="settings" class="flex-1 hidden flex flex-col p-8 overflow-hidden relative">
+
+                <header class="flex items-center relative z-10 shrink-0 min-h-[32px] mb-6">
+                    <h2 class="page-title" data-i18n="settings">Settings</h2>
+                </header>
+
+                <!-- Whole settings body framed like the dashboard fieldsets; the icon switcher IS the legend (straddles the top border).
+                     Fieldset fills remaining height as a flex column so only the sections below scroll — the legend (icon nav) + page header stay pinned. -->
+                <!-- ⛔ fieldset 自己**不裁剪**(没有 overflow-hidden)。WebKit 给在边框上的
+                     <legend> 走专门的绘制路径,而 fieldset 一旦带 overflow:hidden,命中测试把 legend 当成在
+                     裁剪区外 ⇒ mac 上设置页的 7 个图标「看得见点不动」,边框横线也随 legend 被撑满整行而消失。
+                     裁剪挪到 legend 之后那层包裹 div 上。判据:check:legend-no-positioned-child ④ -->
+                <!-- ⭐⭐⭐ WebKit bug 278981:fieldset 是 flex 容器时,Safari 18.1 及更早 / WebKitGTK 2.46 及更早
+                     判定点击会**跳过 legend**(RenderFlexibleBox::hitTestChildren 的 shouldSkipChild),绘制却走另一条路 ⇒
+                     图标看得见、点不动、光标是外框的箭头。legend **本身** `relative` ⇒ 它有自己的图层,绘制与点击都改走
+                     图层树。前提:fieldset 不得裁剪(否则图层被裁掉)。判据:check:legend-no-positioned-child ④ ⑤ -->
+                <fieldset class="min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-4 relative z-10 flex-1 flex flex-col min-h-0">
+                    <legend class="px-1.5 relative">
+                <!-- Icon-only section switcher = legend; icons sit on the top border (labels via tooltip).
+                     <span> (phrasing content) keeps the <legend> content model valid; .settings-nav sets display:flex. -->
+                <!-- ⛔⛔ 不要给这个 <span>(或 <legend> 的任何后代)加 `relative` / `absolute` /
+                     `sticky` / `fixed`。2026-08-19 真机 + Safari 2×2 单变量探针实测:
+
+                       **WebKit:<fieldset> 带 overflow:hidden 时,<legend> 里任何 position 非 static
+                       的子元素会被裁掉 —— 尺寸完全正常,但什么都不画。**
+
+                     legend 骑在边框上,盒子有一部分在内容盒**之外**。Chromium 把 legend 整体排除在
+                     fieldset 的溢出裁剪之外;WebKit 只对**非定位**的 legend 内容这么做 —— 子元素一旦
+                     定位,就走普通定位后代的绘制路径,落在裁剪矩形外。
+                     探针四格只有「clip + relative」那一格消失(w=865 h=42,尺寸正常却不可见)。
+
+                     ⚠ 两个条件缺一不可:本文件 :526 的 fieldset 有 overflow-hidden,所以这里不能定位。
+                     ⚠ 这里的 `z-10` 原本就是**空操作** —— 本元素的父节点是 <legend>(block),它不是
+                        flex item,没有 position 的 z-index 不参与任何层叠。删掉在 Chromium 上惰性。
+                     ⇒ 后果不是观感:nav 不可见 = `settings.js` 里 6 个面板**只有第 1 个可达**。
+                     判据:check:legend-no-positioned-child -->
+                <span id="settings-nav" class="settings-nav" role="tablist">
+                    <button type="button" class="settings-navbtn" data-target="settingsAppearance" data-i18n-title="settingsAppearance">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+                        <span class="sr-only" data-i18n="settingsAppearance">Appearance</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsProxyBehavior" data-i18n-title="settingsProxyBehavior">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></svg>
+                        <span class="sr-only" data-i18n="settingsProxyBehavior">Proxy Behavior</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsNetwork" data-i18n-title="settingsNetwork">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>
+                        <span class="sr-only" data-i18n="settingsNetwork">Network</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsCoreUpdates" data-i18n-title="settingsCoreUpdates">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+                        <span class="sr-only" data-i18n="settingsCoreUpdates">Core &amp; Updates</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsSystemCompatibility" data-i18n-title="settingsSystemCompatibility">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+                        <span class="sr-only" data-i18n="settingsSystemCompatibility">System &amp; Compatibility</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsGuide" data-i18n-title="settingsGuide">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+                        <span class="sr-only" data-i18n="settingsGuide">User Guide</span>
+                    </button>
+                    <button type="button" class="settings-navbtn" data-target="settingsAbout" data-i18n-title="settingsAbout">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                        <span class="sr-only" data-i18n="settingsAbout">About</span>
+                    </button>
+                </span>
+                    </legend>
+
+                <!-- 这一层**不裁剪** —— 滚动区自己裁剪;这里一裁,滚动区 `-mr-1` 伸出的 4px(正好是滚动条)就被切掉。 -->
+                <div class="flex-1 min-h-0 flex flex-col">
+                <div class="flex flex-col gap-6 relative z-10 flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 -mr-1">
+
+                    <!-- 1. Appearance -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsAppearance">Appearance</span>
+                        </summary>
+                        <div class="px-5 pb-5 pt-4 space-y-4">
+                            <!-- Language -->
+                            <div class="flex items-center justify-between min-h-8">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="language">Language</p>
+                                    </div>
+                                </div>
+                                <!-- Language: 2-segment sliding pill (same motif as the dashboard run-mode toggle) -->
+                                <div id="setting-lang-selector" class="relative grid grid-cols-2 items-stretch p-1 bg-[var(--jiojiopaw-bg-muted)] rounded-lg border border-[var(--jiojiopaw-border-subtle)] h-8 w-40 shrink-0 transition-all duration-300">
+                                    <div id="setting-lang-slider" class="absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/2)] bg-[var(--accent-primary)] rounded-sm shadow-sm transition-all duration-300 ease-out will-change-transform"></div>
+                                    <button type="button" data-lang-value="en" class="setting-lang-seg relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">English</button>
+                                    <button type="button" data-lang-value="zh" class="setting-lang-seg relative z-10 h-full flex items-center justify-center text-center leading-none text-xs font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors">简体中文</button>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)] not-macos"></div>
+
+
+                            <!-- Interface background opacity
+                                 macOS 窗口不透明(tauri.macos.conf.json `transparent:false`),滑块只会把深色主题和
+                                 WKWebView 的白底混色,没有透视效果 ⇒ macOS 隐藏整行,并在 styles.css 把 --app-opacity 固定为 1。 -->
+                            <div class="flex items-center justify-between min-h-8 not-macos">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="appOpacity">Background Opacity</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <span class="text-2xs text-[var(--text-secondary)] w-6" id="opacity-val-text">100%</span>
+                                    <input type="range" id="setting-opacity" min="10" max="100" value="100" class="w-44 h-1 bg-[var(--jiojiopaw-bg-muted)] rounded-full appearance-none cursor-pointer accent-accent">
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)] only-windows"></div>
+
+                            <!-- Tray speed readout (§15 从控制台首页移入本节)
+                                 ⭐ mac/Linux 已下线该功能(常驻菜单栏文字,观感不好)。
+                                 整行由 settings.js 按平台自隐藏 —— 开关与脉冲预览在那两端**都**无效,
+                                 留着就是「有 UI 的空状态」:用户会拨它、会以为开了。 -->
+                            <div id="tray-speed-row" class="flex items-center justify-between gap-2 min-h-8 only-windows">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)] shrink-0">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+                                    </div>
+                                    <div class="flex items-baseline gap-2 min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="traySpeed">Tray Speed Readout</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3 shrink-0">
+                                    <!-- 脉冲只在窗口不可见时跑 ⇒ 开着界面永远看不到它。
+                                         Windows-only(mac/Linux 走常驻文本,不做动画),由 settings.js 自隐藏。
+                                         ⭐ 文案改成图标(与连接详情三控件同一做法):这一行原本
+                                         「标题 + 副标题 + 预览」三段文字并排,信息密度低而噪声高。
+                                         悬停提示保留 `traySpeedPreviewHint`,功能一点没少。 -->
+                                    <button type="button" id="tray-pulse-preview-btn" aria-label="Preview" class="text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors disabled:opacity-40" data-i18n-title="traySpeedPreviewHint" data-i18n-aria-label="traySpeedPreview">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                                    </button>
+                                    <label class="ios-switch shrink-0"><input type="checkbox" id="setting-tray-speed"><span class="switch-slider"></span></label>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+
+                    <!-- 2. Proxy Behavior -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsProxyBehavior">Proxy Behavior</span>
+                        </summary>
+                        <div class="px-5 pb-5 pt-4 space-y-4">
+
+                            <!-- 「故障转移」已移到控制台左栏(连接与代理) —— 它是连接行为,
+                                 且是这里唯一一个无齿轮/无依赖、初学者用得上的单开关。 -->
+
+                            <!-- Smart Proxy Selector -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-3">
+                                            <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="smartProxy">Smart Proxy Selector</p>
+                                            <button id="smart-config-btn" class="text-[var(--text-muted)] hover:text-accent transition-colors" data-i18n-title="configure" aria-label="Configure Smart Proxy">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                    <circle cx="12" cy="12" r="3"/>
+                                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="ios-switch">
+                                    <input type="checkbox" id="smart-toggle">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Auto Speed Test -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19a8 8 0 1 1 16 0"/><path d="m12 14 3.5-3.5"/><path d="M18 5v4h-4"/><path d="M17.5 9A6 6 0 0 0 6 12"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="smartAutoTest">Auto Speed Test</p>
+                                    </div>
+                                </div>
+                                <label class="ios-switch">
+                                    <input type="checkbox" id="smart-auto-test-toggle">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- 测速超时(对标 CVR 的 default_latency_timeout —— 它同样
+                                 默认 10000 且让用户改)。本节讲的就是「代理选择/测试」,紧跟「自动测速」。
+                                 原先放在控制台右栏,数字输入框和那一栏的开关行不同形,把结构撑坏了。 -->
+                            <div class="flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="latencyTimeout">Latency test timeout</p>
+                                    </div>
+                                </div>
+                                <!-- 输入框统一用 .input-common(与上面语言 / uTLS / 进程匹配那几个下拉同一形状、同高);
+                                     宽度是布局,写在 style 上(styles.css 未分层,会压过 w-* 工具类)。 -->
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <input type="number" id="setting-latency-timeout" min="1000" max="30000" step="500" class="input-common text-right tabular-nums" style="width:6rem">
+                                    <span class="text-2xs text-[var(--text-muted)]">ms</span>
+                                </div>
+                            </div>
+
+                            <!-- Find Process Mode -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="1"/><line x1="7" y1="20" x2="17" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/><path d="M8 10l2 2 4-4"/></svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="settingFindProcessMode">Process Matching</p>
+                                    </div>
+                                </div>
+                                <div id="find-process-mode-wrap" class="relative w-40 shrink-0">
+                                    <button id="find-process-mode-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                        <span id="find-process-mode-label">Follow Config</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="find-process-mode-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <button type="button" data-value="" data-label="Follow Config" data-i18n="followConfig" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Follow Config</button>
+                                            <button type="button" data-value="always" data-label="Always" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Always</button>
+                                            <button type="button" data-value="strict" data-label="Strict" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Strict</button>
+                                            <button type="button" data-value="off" data-label="Off" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Off</button>
+                                        </div>
+                                    </div>
+                                    <select id="find-process-mode-select" class="hidden">
+                                        <option value="">Follow Config</option>
+                                        <option value="always">Always</option>
+                                        <option value="strict">Strict</option>
+                                        <option value="off">Off</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 3. Network -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsNetwork">Network</span>
+                        </summary>
+                        <div class="px-5 pb-5 pt-4 space-y-4">
+                            <!-- Default uTLS Fingerprint -->
+                            <div class="flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 11a7 7 0 0 1 14 0"/><path d="M7 11c0 4-1 6-2 7"/><path d="M12 11c0 4.5-1 6.5-2 8"/><path d="M12 11v2a16 16 0 0 0 1.5 7"/><path d="M16.5 11c0 5 .5 7 1.5 9"/></svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="utlsFingerprint">Default uTLS Fingerprint</p>
+                                    </div>
+                                </div>
+                                <div id="utls-fp-wrap" class="relative w-40 shrink-0">
+                                    <button id="utls-fp-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                        <span id="utls-fp-label">Default</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="utls-fp-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <button type="button" data-value="" data-label="Default" data-i18n="utlsDefault" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Default</button>
+                                            <button type="button" data-value="chrome" data-label="Chrome" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Chrome</button>
+                                            <button type="button" data-value="firefox" data-label="Firefox" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Firefox</button>
+                                            <button type="button" data-value="safari" data-label="Safari" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Safari</button>
+                                            <button type="button" data-value="ios" data-label="iOS" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">iOS</button>
+                                            <button type="button" data-value="android" data-label="Android" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Android</button>
+                                            <button type="button" data-value="edge" data-label="Edge" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Edge</button>
+                                            <button type="button" data-value="random" data-label="Random" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Random</button>
+                                        </div>
+                                    </div>
+                                    <select id="utls-fp-select" class="hidden">
+                                        <option value="">Default</option>
+                                        <option value="chrome">Chrome</option>
+                                        <option value="firefox">Firefox</option>
+                                        <option value="safari">Safari</option>
+                                        <option value="ios">iOS</option>
+                                        <option value="android">Android</option>
+                                        <option value="edge">Edge</option>
+                                        <option value="random">Random</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Default Skip TLS Verification (allowInsecure) -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19.69 14a6.9 6.9 0 0 0 .31-2V5l-8-3-3.16 1.18"/><path d="M4.73 4.73 4 5v7c0 6 8 10 8 10a20.29 20.29 0 0 0 5.62-4.38"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="skipCertVerify">Skip TLS Verification</p>
+                                    </div>
+                                </div>
+                                <label class="ios-switch">
+                                    <input type="checkbox" id="setting-skip-cert">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+
+                            <!-- DNS Rewrite -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-4">
+                                        <div class="text-[var(--text-secondary)]">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                        </div>
+                                        <div class="flex items-center gap-3">
+                                            <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="dnsRewrite">DNS Rewrite</p>
+                                            <button id="dns-config-btn" class="text-[var(--text-muted)] hover:text-accent transition-colors" data-i18n-title="configure" aria-label="Configure DNS Servers">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                                    <circle cx="12" cy="12" r="3"/>
+                                                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                                                </svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="ios-switch">
+    <input type="checkbox" id="dns-rewrite-toggle">
+    <span class="switch-slider"></span>
+</label>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- DNS Compatibility Mode -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                                    </div>
+                                    <div class="min-w-0 flex flex-col gap-0.5">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="dnsEnhancedMode">DNS Compatibility Mode</p>
+                                        <!-- DNS 改写与 TUN 都关时,这一项不进配置(以前被静默忽略) -->
+                                        <p id="dns-enhanced-mode-inactive" class="hidden text-2xs text-[var(--text-muted)]" data-i18n="dnsEnhancedModeInactive">Not in effect while DNS rewrite and TUN are both off</p>
+                                    </div>
+                                </div>
+                                <div id="dns-enhanced-mode-wrap" class="relative w-48 shrink-0">
+                                    <button id="dns-enhanced-mode-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                        <span id="dns-enhanced-mode-label">Follow Config</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="dns-enhanced-mode-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <button type="button" data-value="" data-label="Follow Config" data-i18n="followConfig" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Follow Config</button>
+                                            <button type="button" data-value="fake-ip" data-label="Enhanced (Fake-IP)" data-i18n="dnsModeFakeIp" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Enhanced (Fake-IP)</button>
+                                            <button type="button" data-value="redir-host" data-label="Compatibility (Redir-Host)" data-i18n="dnsModeRedirHost" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Compatibility (Redir-Host)</button>
+                                        </div>
+                                    </div>
+                                    <select id="dns-enhanced-mode-select" class="hidden">
+                                        <option value="">Follow Config</option>
+                                        <option value="fake-ip">Enhanced (Fake-IP)</option>
+                                        <option value="redir-host">Compatibility (Redir-Host)</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Traffic Recognition / Sniffer Master Switch -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h3l2-6 4 12 2-6h5"/><path d="M3 4v16h18"/></svg>
+                                    </div>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="trafficRecognition">Traffic Recognition</p>
+                                </div>
+                                <div id="sniffer-enabled-wrap" class="relative w-48 shrink-0">
+                                    <button id="sniffer-enabled-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                        <span id="sniffer-enabled-label">Follow Config</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="sniffer-enabled-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <button type="button" data-value="" data-label="Follow Config" data-i18n="followConfig" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Follow Config</button>
+                                            <button type="button" data-value="true" data-label="On" data-i18n="trafficRecognitionOn" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">On</button>
+                                            <button type="button" data-value="false" data-label="Off" data-i18n="trafficRecognitionOff" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Off</button>
+                                        </div>
+                                    </div>
+                                    <select id="sniffer-enabled-select" class="hidden">
+                                        <option value="">Follow Config</option>
+                                        <option value="true">On</option>
+                                        <option value="false">Off</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+
+                            <!-- Locked Keys (T4 覆写后守卫) -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between">
+                                <div class="flex-1">
+                                    <div class="flex items-center gap-4">
+                                        <div class="text-[var(--text-secondary)]">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="lockedKeys">Locked Keys</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button id="locked-prefs-btn" class="text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1 shrink-0">
+                                    <span id="locked-prefs-count">0</span>
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                                </button>
+                            </div>
+
+                            <div data-advanced-setting data-requires-tun aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- TUN Stack -->
+                            <div data-advanced-setting data-requires-tun aria-hidden="true" class="hidden flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 3 7l9 5 9-5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+                                    </div>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="tunStack">TUN Stack</p>
+                                </div>
+                                <div id="tun-stack-wrap" class="relative w-48 shrink-0">
+                                    <button id="tun-stack-trigger" type="button" class="select-common w-full flex items-center justify-between" data-i18n-title="tunStackHint">
+                                        <span id="tun-stack-label">Follow config (gVisor if unset)</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="tun-stack-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <!-- 以前写「混合(推荐)」,而配置没指定时后端实际落的是 gVisor(crates/core config/tun.rs,真机实测钉下)—— 说法与实际对齐 -->
+                                            <button type="button" data-value="" data-label="Follow config (gVisor if unset)" data-i18n="tunStackFollow" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Follow config (gVisor if unset)</button>
+                                            <button type="button" data-value="mixed" data-label="Mixed" data-i18n="tunStackMixed" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Mixed</button>
+                                            <button type="button" data-value="system" data-label="System" data-i18n="tunStackSystem" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">System</button>
+                                            <button type="button" data-value="gvisor" data-label="gVisor" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">gVisor</button>
+                                        </div>
+                                    </div>
+                                    <select id="tun-stack-select" class="hidden">
+                                        <option value="">Follow config (gVisor if unset)</option>
+                                        <option value="mixed">Mixed</option>
+                                        <option value="system">System</option>
+                                        <option value="gvisor">gVisor</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Copy Proxy Env (低权重动作行) -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-3">
+                                            <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="copyProxyEnv">Copy Proxy Env</p>
+                                            <button id="copy-env-format-btn" class="text-[var(--text-muted)] hover:text-accent transition-colors" data-i18n-title="configure" aria-label="Configure shell format">
+                                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <button id="copy-env-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+                                    <span data-i18n="copy">Copy</span>
+                                </button>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- System Proxy Bypass -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+                                    </div>
+                                    <div class="flex items-baseline gap-2 min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="sysProxyBypass">Proxy Bypass</p>
+                                        <p class="text-xs text-[var(--text-muted)] truncate" data-i18n="sysProxyBypassHint">Direct-connect hosts (system-proxy mode only)</p>
+                                    </div>
+                                </div>
+                                <button id="sysproxy-bypass-edit-btn" class="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+                                    <span data-i18n="edit">Edit</span>
+                                </button>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Network Optimization (状态点 + 低权重动作) -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18h16"/><path d="m5 15 4-4 3 3 6-7"/><path d="M14 7h4v4"/><path d="M7 5v3"/><path d="M12 4v4"/><path d="M17 14v3"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="networkOptim">Network Optimization</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <div id="network-optim-status-dot" class="w-2 h-2 rounded-full bg-[var(--text-tertiary)] transition-colors"></div>
+                                    <button id="network-optim-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors">
+                                        <span data-i18n="networkOptimApply">Apply</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Port Forwarding -->
+                            <div>
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-4">
+                                        <div class="text-[var(--text-secondary)]">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="5" height="5" rx="1.5"/><rect x="16" y="12" width="5" height="5" rx="1.5"/><path d="M8 9.5h3.5A4.5 4.5 0 0 1 16 14"/><path d="m13 10.5 3 3.5-3 3.5"/></svg>
+                                        </div>
+                                        <div>
+                                            <div class="flex items-center gap-2">
+                                                <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="tunnels">Port Forwarding</p>
+                                                <span id="tunnels-count" class="text-2xs text-[var(--text-muted)] tabular-nums">0</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <button id="add-tunnel-btn" type="button" class="proxy-tool-btn flex items-center justify-center w-8 h-8 shrink-0" title="Add Port Forwarding" aria-label="Add Port Forwarding" data-i18n-title="addPortForwarding" data-i18n-aria-label="addPortForwarding">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
+                                    </button>
+                                </div>
+                                <!-- 规则列表(含删除按钮)由 tunnels.js 渲染进来。1206dce 换成紧凑计数时把这两个容器删了,
+                                     结果「能加不能看、不能删」—— 加错的转发(比如监听 0.0.0.0)在界面里撤不回来。 -->
+                                <div id="tunnels-list" class="mt-3 pl-9 space-y-2">
+                                    <div id="tunnels-empty" class="text-2xs text-[var(--text-tertiary)]" data-i18n="noTunnels">No port forwarding rules configured</div>
+                                </div>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- ⭐ 原「4. 订阅」一节(全局「订阅客户端伪装」下拉框 + 开关)已删除 ——
+                         开关关掉与「自动」效果相同;伪装改在各订阅的编辑面板里设(默认「自动」)。 -->
+
+                    <!-- 5. Core & Updates -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsCoreUpdates">Core & Updates</span>
+                        </summary>
+                        <div class="px-5 pb-5 pt-4 space-y-4">
+                            <!-- App Version · 在线更新(圆点 + 「立即更新」与内核 / GeoIP 行同一套;不带在线更新的平台隐藏) -->
+                            <div class="flex items-center justify-between">
+                                <div class="min-w-0 flex items-center gap-4">
+                                    <!-- 爪爪单色图标:几何取自 icons/paw-small.svg(小尺寸光学变体),轮廓描边、肉垫实心,全用 currentColor 跟随主题 -->
+                                    <div class="text-[var(--text-secondary)] shrink-0">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M11.82 4.63 C11.69 4.08 11.91 3.76 12.37 3.55 C13.72 2.97 15.5 3.14 16.8 4.1 C18.03 5 18.71 6.4 18.76 7.95 C19.96 7.88 21.01 8.81 21.42 10.24 C22 12.24 21.19 14.05 19.53 15.1 C19.2 17.1 18.06 18.89 16.15 19.91 C14.05 21.03 9.68 21.03 7.55 19.9 C5.65 18.9 4.52 17.1 4.15 15.09 C2.64 14.16 2 12.29 2.48 10.44 C2.9 8.84 4.1 7.94 5.29 7.99 C5.45 6.5 6.42 5.12 7.87 4.3 C9.25 3.54 10.93 3.59 11.82 4.63Z"/><g fill="currentColor" stroke="none"><ellipse cx="9.66" cy="8.61" rx="1.56" ry="2" transform="rotate(-7 9.66 8.61)"/><ellipse cx="14.85" cy="8.57" rx="1.57" ry="2.02" transform="rotate(7 14.85 8.57)"/><ellipse cx="6.39" cy="12.39" rx="1.39" ry="1.66" transform="rotate(-18 6.39 12.39)"/><ellipse cx="18.51" cy="12.36" rx="1.4" ry="1.66" transform="rotate(18 18.51 12.36)"/><path d="M8.03 16.66 C8.27 14.68 9.95 13.26 12.2 13.24 C14.44 13.22 16.18 14.69 16.42 16.67 C16.54 17.72 16.05 18.4 15.18 18.39 C14.05 18.38 13.33 17.85 12.19 17.84 C11.02 17.83 10.27 18.37 9.13 18.44 C8.29 18.5 7.9 17.78 8.03 16.66Z"/></g></svg>
+                                    </div>
+                                    <div class="min-w-0 flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="curVersion">Current Version</p>
+                                        <span id="app-version-text" class="text-xs text-[var(--text-muted)] truncate min-w-0">[-]</span>
+                                    </div>
+                                </div>
+                                <div id="app-update-actions" class="hidden">
+                                    <div class="flex items-center h-6 shrink-0 gap-2">
+                                        <span id="app-update-dot" class="svc-dot" aria-hidden="true">
+                                            <span class="svc-dot__halo"></span>
+                                            <span class="svc-dot__core"></span>
+                                        </span>
+                                        <button id="app-update-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                            <span data-i18n="updateNow">Update Now</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Core Version (自动查版本、手动才更新) -->
+                            <!-- 这一行原来是「自动检查内核更新」+ 一个 ios-switch。开关是死的:Rust 侧
+                                 settings.auto_update 只有声明/默认/恢复默认/patch 四处,零读取点,拨它
+                                 什么都不会发生。删掉开关后右侧只剩一个 text-xs 按钮(≈16px),会比原来的
+                                 switch(24px)矮 —— 故给右侧容器钉死 h-6,本行高度与改动前**完全一致**。 -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                                    </div>
+                                    <div class="min-w-0 flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="coreVersion">Core Version</p>
+                                        <span id="core-update-status-text" class="text-xs text-[var(--text-muted)] truncate min-w-0">[Checking...]</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center h-6 shrink-0 gap-2">
+                                    <!-- ⭐ 状态点复用服务模式那一套(.svc-dot),不另造一份:
+                                         同一个视觉语言在两处分家迟早会长成两个样子。 -->
+                                    <span id="core-update-dot" class="svc-dot" aria-hidden="true">
+                                        <span class="svc-dot__halo"></span>
+                                        <span class="svc-dot__core"></span>
+                                    </span>
+                                    <button id="check-update-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                        <svg id="core-update-spinner" class="hidden w-3 h-3 border-2 border-[var(--jiojiopaw-border-default)] border-t-transparent rounded-full animate-spin"></svg>
+                                        <span data-i18n="updateNow">Update Now</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- ⭐ GeoIP 库 / 分流规则库分两行。两个文件来自 MetaCubeX 的同一次发布 ⇒
+                                 一个「立即更新」(放在 GeoIP 库这行,两个一起更新)、一个自动更新开关(放在分流规则库这行);
+                                 「立即生效」只在有文件待生效时出现。说明文字不放,悬停标题看说明。 -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                                    </div>
+                                    <div class="min-w-0 flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="geoIpData" data-i18n-title="geoIpDataHint" title="Locates IP addresses by country / region · from MetaCubeX">GeoIP Database</p>
+                                        <span id="geoip-status-text" class="text-xs text-[var(--text-muted)] truncate min-w-0">[Checking...]</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center h-6 shrink-0 gap-2">
+                                    <span id="geo-update-dot" class="svc-dot" aria-hidden="true">
+                                        <span class="svc-dot__halo"></span>
+                                        <span class="svc-dot__core"></span>
+                                    </span>
+                                    <button id="update-geo-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                        <svg id="geo-spinner" class="hidden w-3 h-3 border-2 border-[var(--jiojiopaw-border-default)] border-t-transparent rounded-full animate-spin"></svg>
+                                        <span data-i18n="updateNow">Update Now</span>
+                                    </button>
+                                    <button id="apply-geo-btn" type="button" class="hidden text-xs text-accent hover:opacity-80 transition-opacity" data-i18n-title="geoApplyNowHint" title="Restart the core so the downloaded rule data takes effect (briefly disconnects)">
+                                        <span data-i18n="geoApplyNow">Apply Now</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>
+                                    </div>
+                                    <div class="min-w-0 flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="geoData" data-i18n-title="geoDataHint" title="Classifies sites by domain (AI, streaming, ads…) · from MetaCubeX">Rule Library</p>
+                                        <span id="geo-status-text" class="text-xs text-[var(--text-muted)] truncate min-w-0">[Checking...]</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-2xs text-[var(--text-muted)]" data-i18n="geoAutoUpdate">Auto update</span>
+                                    <label class="ios-switch shrink-0"><input type="checkbox" id="setting-geo-auto-update"><span class="switch-slider"></span></label>
+                                    <div id="geo-interval-wrap" class="relative w-28 shrink-0">
+                                        <button id="geo-interval-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                            <span id="geo-interval-label">Daily</span>
+                                            <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                        </button>
+                                        <div id="geo-interval-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                            <div class="menu-scroll">
+                                                <button type="button" data-value="24" data-label="Daily" data-i18n="geoIntervalDaily" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Daily</button>
+                                                <button type="button" data-value="72" data-label="Every 3 days" data-i18n="geoInterval3Days" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Every 3 days</button>
+                                                <button type="button" data-value="168" data-label="Weekly" data-i18n="geoIntervalWeekly" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Weekly</button>
+                                            </div>
+                                        </div>
+                                        <select id="geo-interval-select" class="hidden">
+                                            <option value="24">Daily</option>
+                                            <option value="72">Every 3 days</option>
+                                            <option value="168">Weekly</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- AdGuard DNS 过滤清单 —— 开关(全部节点分组与组合订阅一起用)、立即更新、自己的自动更新 -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                                    </div>
+                                    <div class="min-w-0 flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="ruleListAdguard" data-i18n-title="ruleListAdguardHint" title="Blocks ad and tracking domains for every node group and combined subscription · from AdGuard (GPL-3.0)">AdGuard DNS filter</p>
+                                        <span id="adguard-status-text" class="text-xs text-[var(--text-muted)] truncate min-w-0">[Checking...]</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center h-6 shrink-0 gap-2">
+                                    <button id="update-adguard-btn" type="button" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                        <svg id="adguard-spinner" class="hidden w-3 h-3 border-2 border-[var(--jiojiopaw-border-default)] border-t-transparent rounded-full animate-spin"></svg>
+                                        <span data-i18n="updateNow">Update Now</span>
+                                    </button>
+                                    <label class="ios-switch shrink-0" data-i18n-title="adguardEnableHint" title="Turn the AdGuard DNS filter on or off"><input type="checkbox" id="setting-adguard-enabled"><span class="switch-slider"></span></label>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="w-5 shrink-0"></div>
+                                    <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="adguardAutoUpdateRow">AdGuard auto update</p>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-2xs text-[var(--text-muted)]" data-i18n="geoAutoUpdate">Auto update</span>
+                                    <label class="ios-switch shrink-0"><input type="checkbox" id="setting-adguard-auto-update"><span class="switch-slider"></span></label>
+                                    <div id="adguard-interval-wrap" class="relative w-28 shrink-0">
+                                        <button id="adguard-interval-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                            <span id="adguard-interval-label">Daily</span>
+                                            <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                        </button>
+                                        <div id="adguard-interval-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                            <div class="menu-scroll">
+                                                <button type="button" data-value="24" data-label="Daily" data-i18n="geoIntervalDaily" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Daily</button>
+                                                <button type="button" data-value="72" data-label="Every 3 days" data-i18n="geoInterval3Days" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Every 3 days</button>
+                                                <button type="button" data-value="168" data-label="Weekly" data-i18n="geoIntervalWeekly" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Weekly</button>
+                                            </div>
+                                        </div>
+                                        <select id="adguard-interval-select" class="hidden">
+                                            <option value="24">Daily</option>
+                                            <option value="72">Every 3 days</option>
+                                            <option value="168">Weekly</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Config Folder (低权重链接行) -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9z"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="configFolder">Config Folder</p>
+                                    </div>
+                                </div>
+                                <button id="open-config-folder-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1">
+                                    <span data-i18n="openFolder">Open Folder</span>
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                                </button>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Core Log Level -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between gap-4">
+                                <div class="flex items-center gap-4 min-w-0">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="settingLogLevel">Log Level</p>
+                                    </div>
+                                </div>
+                                <div id="core-log-level-wrap" class="relative w-40 shrink-0">
+                                    <button id="core-log-level-trigger" type="button" class="select-common w-full flex items-center justify-between">
+                                        <span id="core-log-level-label">Follow Config</span>
+                                        <svg class="w-3.5 h-3.5 text-[var(--text-muted)] transition-transform duration-200 dropdown-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"></path></svg>
+                                    </button>
+                                    <div id="core-log-level-menu" class="hidden absolute left-0 right-0 top-[calc(100%+6px)] rounded-lg border border-[var(--jiojiopaw-border-default)] bg-[var(--jiojiopaw-bg-elevated)] shadow-2xl z-[var(--z-dropdown)]">
+                                        <div class="menu-scroll">
+                                            <button type="button" data-value="" data-label="Follow Config" data-i18n="followConfig" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Follow Config</button>
+                                            <button type="button" data-value="silent" data-label="Silent" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Silent</button>
+                                            <button type="button" data-value="error" data-label="Error" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Error</button>
+                                            <button type="button" data-value="warning" data-label="Warning" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Warning</button>
+                                            <button type="button" data-value="info" data-label="Info" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Info</button>
+                                            <button type="button" data-value="debug" data-label="Debug" class="dropdown-option w-full text-left px-3 py-2 rounded-[var(--radius-dropdown-option)] text-xs text-[var(--text-secondary)] hover:bg-[var(--jiojiopaw-bg-muted)] transition-colors">Debug</button>
+                                        </div>
+                                    </div>
+                                    <select id="core-log-level-select" class="hidden">
+                                        <option value="">Follow Config</option>
+                                        <option value="silent">Silent</option>
+                                        <option value="error">Error</option>
+                                        <option value="warning">Warning</option>
+                                        <option value="info">Info</option>
+                                        <option value="debug">Debug</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Custom Startup Arguments (moved from Advanced/Runtime page) -->
+                            <div data-advanced-setting aria-hidden="true" class="hidden flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m8 9 3 3-3 3"/><path d="M13 15h3"/></svg>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="customArgs">Custom Startup Arguments</p>
+                                        <span id="custom-args-count" class="text-2xs text-[var(--text-muted)] tabular-nums">0</span>
+                                    </div>
+                                </div>
+                                <button id="custom-args-btn" type="button" class="proxy-tool-btn flex items-center justify-center w-8 h-8 shrink-0" title="Custom Startup Arguments" aria-label="Custom Startup Arguments" data-i18n-title="customArgs" data-i18n-aria-label="customArgs">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 6. System & Compatibility -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsSystemCompatibility">System & Compatibility</span>
+                        </summary>
+                        <div class="px-5 pb-5 pt-4 space-y-4">
+                            <!-- Global Shortcuts -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.001M10 8h.001M14 8h.001M18 8h.001M8 12h.001M12 12h.001M16 12h.001M7 16h10"/></svg>
+                                    </div>
+                                    <div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="globalShortcut">Global Shortcuts</p>
+                                        <!-- Linux Wayland 会话里全局快捷键不生效 -->
+                                        <p id="shortcut-unsupported-hint" class="hidden text-2xs text-[var(--text-muted)]" data-i18n="shortcutWaylandUnsupported">Not available in Wayland sessions</p>
+                                    </div>
+                                </div>
+                                <button id="open-shortcut-settings-btn" class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1">
+                                    <span data-i18n="configure">Configure</span>
+                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                                </button>
+                            </div>
+
+                            <!-- 系统组件(TUN 用):Windows SYSTEM 服务 / macOS launchd 服务。
+                                 安装入口在 TUN 开关(要用 TUN 就装);这里只有状态、修复、卸载。其它平台自隐藏。 -->
+                            <div id="svc-mode-item" class="flex flex-col gap-4 not-linux">
+                                <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-4 min-w-0">
+                                        <div class="text-[var(--text-secondary)] shrink-0">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                        </div>
+                                        <div class="min-w-0">
+                                            <p id="svc-mode-title" class="text-xs font-normal text-[var(--text-primary)]" data-i18n="systemComponent">System component (for TUN)</p>
+                                        </div>
+                                    </div>
+                                    <div class="shrink-0 flex items-center gap-3">
+                                        <span class="flex items-center gap-2">
+                                            <span id="svc-mode-dot" class="svc-dot" aria-hidden="true">
+                                                <span class="svc-dot__halo"></span>
+                                                <span class="svc-dot__core"></span>
+                                            </span>
+                                            <span id="svc-mode-status" class="text-[11px] font-normal text-[var(--text-muted)]" data-i18n="serviceStatusChecking">Checking…</span>
+                                        </span>
+                                        <button id="svc-mode-btn" hidden class="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                            <svg id="svc-mode-spinner" class="hidden w-3 h-3 border-2 border-[var(--jiojiopaw-border-default)] border-t-transparent rounded-full animate-spin"></svg>
+                                            <span id="svc-mode-btn-label" data-i18n="serviceUninstall">Uninstall</span>
+                                        </button>
+                                        <button id="svc-mode-uninstall-btn" hidden class="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors" data-i18n="serviceUninstall">Uninstall</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Linux 的 TUN 授权(内核 capability + polkit 规则)—— 状态与撤销。 -->
+                            <div id="linux-tun-perm-item" class="flex flex-col gap-4 only-linux">
+                                <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-4 min-w-0">
+                                        <div class="text-[var(--text-secondary)] shrink-0">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                        </div>
+                                        <p class="text-xs font-normal text-[var(--text-primary)] min-w-0" data-i18n="linuxTunPermission">TUN authorization</p>
+                                    </div>
+                                    <div class="shrink-0 flex items-center gap-3">
+                                        <span id="linux-tun-perm-status" class="text-[11px] font-normal text-[var(--text-muted)]" data-i18n="serviceStatusChecking">Checking…</span>
+                                        <button id="linux-tun-perm-revoke-btn" hidden class="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors" data-i18n="linuxTunPermissionRevoke">Revoke</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- UWP Loopback — Windows-only,自隐藏包裹(含自己那条分隔线)。
+                                 邻居就是同为 Windows-only 的「服务模式」,本节名字即「系统与兼容性」。
+                                 原在控制台右栏:macOS 没有这一项,会让两端控制台长得不一样。 -->
+                            <div id="uwp-loopback-item" class="flex flex-col gap-4 only-windows">
+                                <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-4 min-w-0">
+                                        <div class="text-[var(--text-secondary)] shrink-0">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+                                        </div>
+                                        <div class="flex items-baseline gap-2 min-w-0">
+                                            <p class="text-xs font-normal text-[var(--text-primary)] shrink-0" data-i18n="uwpLoopback">UWP Loopback Exemption</p>
+                                            <p class="text-xs text-[var(--text-muted)] truncate" data-i18n="uwpLoopbackDesc">Allow Windows Store apps to use local proxy</p>
+                                        </div>
+                                    </div>
+                                    <button id="exempt-uwp-btn" class="shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors flex items-center gap-1.5">
+                                        <svg id="uwp-spinner" class="hidden w-3 h-3 border-2 border-[var(--jiojiopaw-border-default)] border-t-transparent rounded-full animate-spin"></svg>
+                                        <span data-i18n="exemptUwp">Exempt All UWP</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Progressive disclosure for expert settings -->
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-4">
+                                    <div class="text-[var(--text-secondary)]">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                                    </div>
+                                    <p class="text-xs font-normal text-[var(--text-primary)]" data-i18n="showAdvancedOptions">Show Advanced Options</p>
+                                </div>
+                                <label class="ios-switch">
+                                    <input type="checkbox" id="setting-show-advanced">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+
+                            <div data-advanced-setting aria-hidden="true" class="hidden h-px bg-[var(--jiojiopaw-bg-muted)]"></div>
+
+                            <!-- Temporary Core Diagnostics (Drill-in) -->
+                            <button type="button" id="btn-goto-advanced" data-advanced-setting aria-hidden="true" class="hidden w-full text-left bg-transparent border-0 p-0 flex items-center justify-between cursor-pointer group">
+                                <span class="flex items-center gap-4">
+                                    <span class="flex items-center justify-center text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0">
+                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                                    </span>
+                                    <span class="block">
+                                        <span class="text-sm font-normal text-[var(--text-primary)] group-hover:text-accent transition-colors" data-i18n="advancedTitle">Developer Diagnostics</span>
+                                    </span>
+                                </span>
+                                <svg class="w-4 h-4 text-[var(--text-muted)] group-hover:text-accent transition-colors" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                            </button>
+
+                            <!-- Danger Zone: Restore Defaults.
+                                 删「关于」区块时曾把它一起删了,settings.js 里整段恢复流程因此不可达。 -->
+                            <div class="pt-4 border-t border-[color-mix(in_srgb,var(--jiojiopaw-color-danger)_20%,transparent)]">
+                                <button type="button" id="btn-restore-defaults" class="w-full flex items-center justify-between cursor-pointer group bg-transparent border-0 p-0 text-left">
+                                    <span class="flex items-center gap-4">
+                                        <span class="flex items-center justify-center text-[var(--jiojiopaw-color-danger)] shrink-0">
+                                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                                        </span>
+                                        <span class="block">
+                                            <span class="text-sm font-normal text-[var(--jiojiopaw-color-danger)] group-hover:opacity-80 transition-opacity" data-i18n="restoreDefaults">Restore Defaults</span>
+                                        </span>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+
+                    <!-- 使用指南:左栏按侧栏顺序列出各页,右栏是选中页的说明(ui/settings/guide.js;内容在 ui/settings/guide/)。 -->
+                    <details class="settings-section glass-card overflow-hidden settings-section--fill">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsGuide">User Guide</span>
+                        </summary>
+                        <div id="settings-guide" class="guide-body"></div>
+                    </details>
+
+                    <!-- 7. About: plain text, five items, nothing to click. The protocol list and the
+                         core version are filled by ui/settings/about.js from the backend — the protocol
+                         names are never written in the frontend (about.test.js guards it). -->
+                    <details class="settings-section glass-card overflow-hidden">
+                        <summary class="settings-summary flex items-center cursor-pointer select-none px-5 py-4">
+                            <span class="text-sm font-normal text-[var(--text-primary)]" data-i18n="settingsAbout">About</span>
+                        </summary>
+                        <div id="settings-about" class="px-5 pb-5 pt-4 space-y-4">
+                            <p class="text-xs font-normal leading-relaxed text-[var(--text-primary)]" data-i18n="aboutTagline">PAW is a cross-platform proxy client built on the mihomo core.</p>
+                            <div class="space-y-1">
+                                <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="aboutFeaturesLabel">Features</p>
+                                <p class="text-xs font-normal leading-relaxed text-[var(--text-primary)]" data-i18n="aboutFeatures">Features</p>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="aboutProtocolsLabel">Supported protocols</p>
+                                <p id="about-protocols" class="text-xs font-normal leading-relaxed text-[var(--text-primary)]"></p>
+                                <p class="text-xs font-normal leading-relaxed text-[var(--text-primary)]" data-i18n="aboutProtocolsTail">These are the node types of the bundled core; all of them work through a Clash subscription or mihomo YAML, and the common ones can also be imported and shared as links or QR codes. Also imported: node links (plain or base64), sing-box / Xray JSON, SIP008, and wg-quick / .ovpn config files (in Import nodes, several at once).</p>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="aboutPlatformsLabel">Supported platforms</p>
+                                <p class="text-xs font-normal leading-relaxed text-[var(--text-primary)]" data-i18n="aboutPlatforms">Windows, macOS</p>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="aboutCoreLabel">Core</p>
+                                <p id="about-core" class="text-xs font-normal leading-relaxed text-[var(--text-primary)]">Mihomo (Clash Meta)</p>
+                            </div>
+                            <div class="space-y-1">
+                                <p class="text-xs font-normal text-[var(--text-secondary)]" data-i18n="aboutLicenseLabel">License</p>
+                                <p id="about-license" class="text-xs font-normal leading-relaxed text-[var(--text-primary)] select-text" data-i18n="aboutLicense">GPL-3.0 · Source: github.com/JioJioStudio404/JioJio-PAW</p>
+                            </div>
+                        </div>
+                    </details>
+
+                </div>
+                </div>
+                </fieldset>
+            </div>
+
+            <!-- Advanced Page -->
+            <!-- The page itself never scrolls. The header + the fieldset legend (icon nav)
+                 stay pinned and only the panel area below scrolls, so the scrollbar sits inside the
+                 frame rather than down the whole window (same structure as the Settings page). -->
+            <div data-page="advanced" class="flex-1 flex flex-col p-8 gap-8 overflow-hidden hidden relative">
+
+                <header class="flex items-center justify-between gap-4 relative z-10 shrink-0">
+                    <h1 class="text-sm font-normal text-[var(--text-primary)] tracking-tight" data-i18n="advancedTitle">Developer Diagnostics</h1>
+                    <button id="btn-back-settings" class="proxy-tool-btn flex items-center justify-center w-8 h-8 shrink-0" aria-label="Back to Settings" data-i18n-title="backToSettings" data-i18n-aria-label="backToSettings">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+                    </button>
+                </header>
+
+                <!-- ⛔ 同设置页 —— fieldset 不裁剪,裁剪在 legend 之后的包裹层。 -->
+                <fieldset id="runtime-settings-frame" class="runtime-settings-frame min-w-0 rounded-lg border border-[var(--jiojiopaw-border-strong)] px-4 pb-4 pt-4 relative z-10 flex-1 flex flex-col min-h-0">
+                    <legend class="px-1.5 relative">
+                        <!-- ⛔ legend **里面**不得出现定位元素;legend **本身** `relative`(同设置页)。 -->
+                        <span id="runtime-settings-nav" class="settings-nav" role="tablist" aria-label="Developer diagnostic views" data-i18n-aria-label="advRuntimeViews">
+                            <button id="runtime-tab-tuning" type="button" class="settings-navbtn active" role="tab" aria-selected="true" aria-controls="runtime-tuning-panel" tabindex="0" data-runtime-target="tuning" title="Temporary Adjustments" aria-label="Temporary Adjustments" data-i18n-title="advTemporaryAdjustments" data-i18n-aria-label="advTemporaryAdjustments">
+                                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                            </button>
+                        </span>
+                    </legend>
+
+                    <!-- The only scroller on this page: the legend above it stays pinned. -->
+                    <div class="flex-1 min-h-0 flex flex-col">
+                    <div class="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 -mr-1">
+                    <div id="runtime-tuning-panel" class="runtime-settings-panel settings-section glass-card overflow-hidden p-5" role="tabpanel" aria-labelledby="runtime-tab-tuning" data-runtime-panel="tuning">
+                        <div class="runtime-tuning-toolbar flex items-center justify-between gap-3 mb-3">
+                            <span id="advanced-first-group-label" class="text-sm font-normal text-[var(--text-muted)] truncate min-w-0"></span>
+                            <div class="flex items-center gap-3 shrink-0">
+                                <span id="advanced-change-count" class="runtime-change-badge" role="status" data-active="false">0</span>
+                                <button id="advanced-restore-all" class="proxy-tool-btn flex items-center justify-center w-8 h-8 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed" title="Restore All" aria-label="Restore All" data-i18n-title="advRestoreAll" data-i18n-aria-label="advRestoreAll" disabled>
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div id="advanced-settings-container" class="space-y-6">
+                            <div class="flex flex-col items-center justify-center py-20">
+                                <div class="w-12 h-12 border-4 border-accent/20 border-t-accent rounded-full animate-spin"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="advanced-runtime-snapshot-container"></div>
+                    </div>
+                    </div>
+                </fieldset>
+            </div>
+        </div>
+    </div>
+
+    <!-- 屏幕阅读器实时区(安静 UI · doc 30):去 toast 后仍向 SR 播报 app error/warning。视觉隐藏。 -->
+    <div id="app-live-region" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+</body>
+</html>

@@ -1,0 +1,6 @@
+# README screenshots live here. Deleting the last PNG would otherwise take the
+# directory with it (git does not track empty directories), leaving the path the
+# README's screenshot placeholder documents non-existent.
+#
+# Not part of `bundle.resources` (that glob is `bundled/*` only), so nothing here
+# ships in the installer.

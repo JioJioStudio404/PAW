@@ -1,0 +1,19 @@
+{
+  "bundle": {
+    "resources": {
+      "bundled/*": "bundled/",
+      "service/*": "service/",
+      "../../../LICENSE": "LICENSE",
+      "../../../NOTICE": "NOTICE"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/nsis-hooks.nsh"
+      },
+      "wix": {
+        "fragmentPaths": ["windows/service-cleanup.wxs"],
+        "componentRefs": ["JjpSystemComponentCleanup"]
+      }
+    }
+  }
+}

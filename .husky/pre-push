@@ -1,0 +1,47 @@
+#!/bin/sh
+set -e
+
+# Skip checks for delete-only pushes (e.g. git push --delete origin branch)
+# Only skip if ALL refs being pushed are deletions (handles multi-ref pushes)
+has_non_delete=false
+if [ -t 0 ]; then
+  has_non_delete=true
+else
+  while read -r local_ref local_sha remote_ref remote_sha; do
+    if [ "$local_sha" != "0000000000000000000000000000000000000000" ] && \
+       [ "$local_sha" != "0000000000000000000000000000000000000000000000000000000000000000" ]; then
+      has_non_delete=true
+    fi
+  done
+fi
+
+if [ "$has_non_delete" = false ]; then
+  exit 0
+fi
+
+cargo clippy --workspace --all-targets -- -D warnings
+
+# ⚠ `--release` 不是为了跑得快,是为了**跑得起来**。
+#
+# debug 下这一步在 Windows 上必然崩:
+#   exit code: 0xc0000139, STATUS_ENTRYPOINT_NOT_FOUND
+# 真因是 `comctl32.dll!TaskDialogIndirect` —— 系统里那份是 v5.82,该 API 属 v6
+# (与 WebView2 无关,这个归因已订正过)。release 下 MSVC `/OPT:REF`
+# 把未引用的对话框路径整段消除,于是能跑:实测 workspace 1208 项全绿。
+#
+# 这条以前写的是 `cargo test --workspace`,结果是**每次 push 都得 `--no-verify`** ——
+# 一个永远失败的钩子等于一个被禁用的钩子,而且它还伪装成在守。本机纪律
+# 本来就是「用 `--release`」,这里只是让钩子和纪律对齐。
+cargo test --workspace --release
+
+pnpm test
+
+# 核的「选择记忆」语义门。**行为门** —— 真的把 bundled 的核起起来问它。
+#
+# 为什么 pre-push 也跑:CI 上跑的是 Linux 核(build-and-test 先按锁文件取核)与 mac 核
+# (macos-bundle 的 pnpm build),**Windows 核只有这里跑得到**。本机没取过核时它会打
+# `SKIPPED=1` 横幅,不会假装跑过;CI 环境里没核则是红。
+#
+# 它守的是**上游 mihomo 的行为**(store-selected 的默认值、GLOBAL 的初值与可写性),
+# 而整套选择器设计都压在这几条上。三版方案曾因为没人验证过其中一条而全部作废。
+pnpm check:core-selection

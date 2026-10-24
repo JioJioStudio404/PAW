@@ -1,0 +1,372 @@
+[package]
+name = "jiojiopaw"
+version = "1.25.0"
+description = "A desktop proxy client built on mihomo"
+license = "GPL-3.0-only"
+authors = ["JioJioStudio <jiojio@jiojio.ai>"]
+edition = "2021"
+rust-version = "1.92"
+publish = false  # app crate, never published to crates.io (also lets cargo-deny allow internal path-dep wildcards)
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+default = []
+devtools = ["tauri/devtools"]  # Only enable in development builds
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "jiojiopaw_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+jiojiopaw-core = { path = "../../../crates/core", version = "0.1.0" }
+# P2.2:GUI→服务 IPC 客户端(跨端 glue + windows-only 命名管道传输)。src-tauri 经此**单一入口**取用
+# 线契约(不直接依赖 service-proto)。见 Docs/客户端/62 §三。
+jiojiopaw-service-client = { path = "../../../crates/service-client" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+# The node card's copy button writes the share link from Rust, so the credential
+# never crosses IPC or enters the webview. No JS permission is granted (capabilities/default.json).
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# (doc 31) maxminddb 已移除 —— 节点国旗改名称优先 + country.is/ipwho.is 免费 API,不再用本地 MMDB。
+reqwest = { version = "0.13", features = ["json", "stream", "gzip", "brotli", "deflate", "blocking"] }
+# ⛔⛔ default-features 里的 `lzma` 会拉进 xz2 -> lzma-sys,而 lzma-sys 的 build.rs
+# 会先用 pkg-config 找系统 liblzma，找到就**动态链接**。CI 的 macOS 机器上
+# `brew install glib` 顺带装了 xz ⇒ 产物里烧进了 `/opt/homebrew/*/liblzma.5.dylib`，
+# 到了实测用的 Mac mini M1 上 dyld 在 main 之前就 abort:
+#   Termination Reason: Namespace DYLD, Code 1  Library missing
+# ⭐ 而我们只用 zip 解 mihomo 发布包(deflate)，根本用不到 lzma/bzip2/zstd。
+# 剪掉之后 lzma-sys 整个从依赖图里消失 ⇒ 不可能再链到它。
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+flate2 = "1"
+tar = "0.4"
+futures-util = "0.3"
+tempfile = "3"
+rand = { version = "0.10.1", features = ["thread_rng", "alloc"] }
+base64 = "0.22"
+serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
+sha2 = "0.10"
+hex = "0.4"
+tauri-plugin-dialog = "2"
+# User skin images are cropped / downscaled / re-encoded on import (skin.rs).
+# Already in the tree via tauri / arboard; only the formats we decode or encode are switched on
+# (JPEG in+out, PNG in+out, WebP in). GIF is stored untouched (re-encoding would drop the animation).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# QR codes — `qrcode` renders subscription / node links as SVG (no raster backend);
+# `rqrr` reads a code from a clipboard image or an image file, fed greyscale by us (the `image` above
+# decodes the file), so its own `image` feature stays off.
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# macOS reads the system proxy straight from the network preferences file instead of
+# spawning 2+2N `networksetup` processes per query. Already in the tree via tauri; a plain
+# (cross-platform) dependency so the pure parser and its tests build and run on every CI target.
+plist = { version = "1", default-features = false }
+rqrr = { version = "0.11", default-features = false }
+# `deep-link` feature ⇒ a second instance's `clash://` / `jiojiopaw://` argument goes to
+# the deep-link plugin (`on_open_url`) before our callback runs — one entry path, not two.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# OS URL-scheme association (installer-registered) + macOS AppleEvent delivery.
+tauri-plugin-deep-link = "2"
+# 在线更新(签名沿用发版的 minisign,公钥在 tauri.conf.json)
+tauri-plugin-updater = "2"
+regex = "1"
+# `net` + `io-util` + `rt`:GUI→内核 external-controller-pipe 直连数据面桥(Path B·clash-verge 同款)。
+# 命名管道 async 客户端(`tokio::net::windows::named_pipe`)+ AsyncRead/WriteExt + `tokio::spawn`(流量流任务)。
+# `macros`:解锁检测的 `tokio::join!`。⚠ 以前只在 [dev-dependencies] 里开 ——
+# 测试与 clippy --all-targets 会合并测试依赖的特性所以都是绿的,正式打包(不带测试依赖)才编译失败。
+# `fs`:`prism/smart_state.rs` 的 `tokio::fs`(复核 R7:以前靠 tauri 顺带打开,换版本就可能编不过)。
+tokio = { version = "1", features = ["time", "sync", "net", "io-util", "rt", "macros", "fs"] }
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+hmac = "0.12"
+clash-prism-core = "0.1.5"
+clash-prism-smart = "0.1.1"
+chrono = { version = "0.4", features = ["serde"] }
+toml = "1.1"
+dashmap = "6.0"
+minisign = "0.9"
+# WARP 注册要一份像 Android 客户端的 TLS 配置(`warp_api.rs`)。用的就是 reqwest 已经带进来的那一份
+# (版本、特性一致:std + tls12 + aws-lc-rs),不新增编译单元。Cloudflare IP 页的路径验证删除后,
+# 只给它用的 tokio-rustls 一并去掉。
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws-lc-rs"] }
+rustls-platform-verifier = "0.7"
+# WARP 端点扫描要自己发 WireGuard 握手(只发起 + 验回应)。X25519 与 ChaCha20-Poly1305 用 rustls 已经带进来的
+# aws-lc-rs(同版本同特性);BLAKE2s 只有它没有 —— 加 RustCrypto `blake2`(MIT / Apache-2.0,依赖的 digest 0.10 已在树里)。
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+blake2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+# Force upgrade glib to address known vulnerability (indirect dep via webkit2gtk/gtk on Linux/macOS)
+glib = ">= 0.20, < 1"
+# Already an indirect dep via tauri/gtk; used for prctl(PR_SET_PDEATHSIG) to
+# ensure mihomo exits when the Tauri main process dies (even from SIGKILL).
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_Registry",
+    "Win32_Networking_WinHttp",
+    "Win32_Networking_WinInet",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_System_JobObjects",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_Foundation",
+    "Win32_UI_Shell"
+] }
+winreg = "0.52"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# macOS specific dependencies will be added as needed
+# Setting the system proxy uses std::process::Command for networksetup; READING it parses the
+# network preferences file with `plist` (see [dependencies]).
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Linux specific dependencies will be added as needed
+# Note: System proxy uses gsettings for GNOME and kwriteconfig5/6 for KDE
+
+[dev-dependencies]
+mockall = "0.13"
+tempfile = "3.14"
+# `#[tokio::test]` (smart_state_tests). Used to arrive through clash-prism-extension's features;
+# That crate was removed, so the test runtime is declared where it is used.
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+# rustc native lints
+[lints.rust]
+unused_crate_dependencies = "allow"
+
+[lints.clippy]
+
+# =====================================================================
+#  第一层：正确性 & 安全性（最高优先级，绝不允许通过）
+# =====================================================================
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+indexing_slicing = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+missing_safety_doc = "deny"
+map_err_ignore = "deny"
+
+# =====================================================================
+#  第二层：并发 & 内存安全
+# =====================================================================
+rc_mutex = "deny"
+clone_on_ref_ptr = "deny"
+rc_clone_in_vec_init = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+await_holding_lock = "deny"
+async_yields_async = "deny"
+unused_async = "allow"    # 1 处·风格(async 无 await);已同步删 CI security.yml 的 -W
+future_not_send = "deny"
+large_futures = "deny"
+large_stack_arrays = "deny"
+large_const_arrays = "deny"
+
+# =====================================================================
+#  第三层：性能优化（内存分配）
+# =====================================================================
+string_add_assign = "deny"
+format_in_format_args = "deny"
+format_collect = "deny"
+literal_string_with_formatting_args = "deny"
+format_push_string = "allow"    # perf 提示(push_str(&format!))·非安全
+vec_init_then_push = "deny"
+useless_vec = "deny"
+try_err = "deny"
+repeat_once = "deny"
+useless_asref = "deny"
+needless_borrow = "allow"    # 风格(多余 &)·非安全
+needless_borrows_for_generic_args = "allow"    # 风格·非安全
+assigning_clones = "allow"    # perf 提示(clone_into)·非安全
+clone_on_copy = "deny"
+redundant_clone = "allow"    # nursery/perf(多余 clone·易误报)·非安全
+option_as_ref_cloned = "deny"
+unnecessary_box_returns = "deny"
+vec_box = "deny"
+large_enum_variant = "deny"
+rc_buffer = "deny"
+linkedlist = "deny"
+unnecessary_to_owned = "deny"
+str_to_string = "deny"
+
+# =====================================================================
+#  第四层：性能优化（CPU & 算法）
+# =====================================================================
+inefficient_to_string = "deny"
+uninlined_format_args = "deny"
+ptr_arg = "deny"
+trivially_copy_pass_by_ref = "deny"
+needless_pass_by_value = "allow"    # perf 提示(按值传参改 &)·非安全
+large_types_passed_by_value = "deny"
+manual_range_contains = "deny"
+suspicious_xor_used_as_pow = "deny"
+suboptimal_flops = "deny"
+float_cmp = "deny"
+float_equality_without_abs = "deny"
+naive_bytecount = "deny"
+chars_last_cmp = "deny"
+# chars_cmp_with_unwrap removed: not available in Rust 1.94
+single_char_pattern = "deny"
+manual_str_repeat = "deny"
+trivial_regex = "deny"
+unnecessary_sort_by = "deny"
+same_item_push = "deny"
+single_element_loop = "deny"
+manual_memcpy = "deny"
+manual_is_ascii_check = "deny"
+collapsible_str_replace = "deny"
+
+# =====================================================================
+#  第五层：性能优化（迭代器 & 闭包 & 循环）
+# =====================================================================
+redundant_closure = "deny"
+redundant_closure_for_method_calls = "deny"
+iter_with_drain = "deny"
+iter_on_single_items = "deny"
+iter_on_empty_collections = "deny"
+collection_is_never_read = "deny"
+iter_cloned_collect = "deny"
+option_filter_map = "deny"
+filter_map_identity = "deny"
+unnecessary_filter_map = "deny"
+manual_filter_map = "deny"
+search_is_some = "deny"
+manual_find_map = "deny"
+unnecessary_fold = "deny"
+manual_flatten = "deny"
+bind_instead_of_map = "deny"
+filter_map_bool_then = "deny"
+get_first = "deny"
+iter_next_slice = "deny"
+iter_nth_zero = "deny"
+while_let_on_iterator = "deny"
+needless_range_loop = "deny"
+explicit_iter_loop = "deny"
+explicit_into_iter_loop = "deny"
+manual_while_let_some = "deny"
+needless_collect = "deny"
+iter_over_hash_type = "allow"    # restriction(遍历 HashMap)·命中处顺序无关
+
+# =====================================================================
+#  第六层：性能优化（内存操作 & 数据结构）
+# =====================================================================
+mem_replace_with_default = "deny"
+mem_replace_option_with_none = "deny"
+clear_with_drain = "deny"
+extend_with_drain = "deny"
+drain_collect = "deny"
+significant_drop_tightening = "allow"    # nursery 噪音(锁作用域收紧建议·易误报)
+significant_drop_in_scrutinee = "deny"
+pathbuf_init_then_push = "deny"
+let_underscore_lock = "deny"
+
+# =====================================================================
+#  第七层：性能优化（类型系统 & 编译）
+# =====================================================================
+expl_impl_clone_on_copy = "deny"
+copy_iterator = "deny"
+cloned_instead_of_copied = "deny"
+borrow_deref_ref = "deny"
+deref_addrof = "deny"
+redundant_type_annotations = "deny"
+from_over_into = "deny"
+into_iter_on_ref = "deny"
+derive_partial_eq_without_eq = "deny"
+extra_unused_lifetimes = "deny"
+extra_unused_type_parameters = "deny"
+missing_const_for_fn = "allow"    # nursery(可 const 的 fn)·非安全
+inline_always = "deny"
+# unused_crate_dependencies is a rustc lint, not clippy
+multiple_crate_versions = "allow"
+
+# =====================================================================
+#  第八层：代码质量（冗余 & 可读性 & 风格）
+# =====================================================================
+redundant_else = "deny"
+needless_continue = "deny"
+needless_raw_string_hashes = "deny"
+needless_pass_by_ref_mut = "deny"
+or_fun_call = "allow"    # perf 提示(or(x) 改 or_else)·非安全
+useless_let_if_seq = "deny"
+use_self = "allow"    # nursery 风格(Self 替类型名)·非安全
+tuple_array_conversions = "deny"
+trait_duplication_in_bounds = "deny"
+string_lit_as_bytes = "deny"
+unnecessary_self_imports = "deny"
+unused_trait_names = "allow"    # nursery 风格·非安全
+wildcard_imports = "allow"    # 风格(use x::*)·非安全
+unnecessary_wraps = "deny"
+cognitive_complexity = "allow"    # nursery(主观复杂度阈值)·非安全
+suspicious_operation_groupings = "deny"
+branches_sharing_code = "allow"    # nursery(分支共用代码提取)·非安全
+equatable_if_let = "deny"
+nonminimal_bool = "deny"
+overly_complex_bool_expr = "deny"
+collapsible_if = "deny"
+collapsible_match = "deny"
+match_same_arms = "allow"    # pedantic 风格(合并同臂)·非安全
+needless_match = "deny"
+let_and_return = "deny"
+needless_return = "deny"
+semicolon_if_nothing_returned = "allow"    # 风格(尾分号)·非安全
+single_match_else = "allow"    # pedantic 风格·非安全
+if_then_some_else_none = "allow"    # 风格·非安全
+needless_bool_assign = "deny"
+manual_assert = "deny"
+ref_patterns = "deny"
+default_trait_access = "deny"
+filetype_is_file = "deny"
+large_include_file = "deny"
+shadow_reuse = "allow"    # 风格降级(惯用 let x = x.trim() 重绑);已同步删 CI security.yml 的 -W
+unnecessary_safety_comment = "deny"
+doc_markdown = "allow"    # pedantic 风格(doc 注释标识符加反引号)
+explicit_deref_methods = "deny"
+mod_module_files = "deny"
+multiple_bound_locations = "deny"
+stable_sort_primitive = "deny"
+self_only_used_in_recursion = "deny"
+
+# =====================================================================
+#  第九层：正确性辅助（防止静默丢弃 & 潜在 bug）
+# =====================================================================
+must_use_candidate = "allow"    # pedantic(建议 #[must_use])·非安全
+manual_ok_or = "deny"
+option_map_or_none = "deny"
+result_map_or_into_option = "deny"
+wildcard_enum_match_arm = "allow"    # restriction(枚举 _ 臂)·非安全
+used_underscore_binding = "deny"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+# —— 追加:默认 warn 但被 CI `-D warnings` 升级的风格 lint,显式 allow ——
+manual_contains = "allow"    # 风格(.iter().any(==) → .contains())·非安全
