@@ -275,7 +275,6 @@ function openNow(opts) {
         requestAnimationFrame(() => {
             backdrop.classList.add('is-open');
             surface.classList.add('is-open');
-            trap.activate();
             const requestedFocus = initialFocus instanceof HTMLElement
                 ? initialFocus
                 : typeof initialFocus === 'string'
@@ -287,7 +286,9 @@ function openNow(opts) {
                 || /** @type {HTMLElement|null} */ (surface.querySelector('textarea, input, select'))
                 || /** @type {HTMLElement|null} */ (surface.querySelector('.dialog-footer button'))
                 || /** @type {HTMLElement|null} */ (surface.querySelector('button'));
-            if (focusEl) focusEl.focus();
+            // ⭐ 选好的焦点交给焦点陷阱去设,只设这一次 —— 以前这里先聚焦,陷阱下一帧又聚焦
+            // 「第一个可聚焦元素」(标题栏的 ×),输入框的焦点被抢走。
+            trap.activate(focusEl);
         });
     });
 }

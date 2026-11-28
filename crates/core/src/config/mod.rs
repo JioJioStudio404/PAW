@@ -35,6 +35,8 @@ pub mod mihomo_schema;
 pub mod combo;
 /// IP optimization — eligibility, address rewrite, anchors, WARP node, generated profile.
 pub mod ip_optimize;
+/// `键=值` node lines shared by the Surge and Quantumult X converters.
+pub mod kv_line;
 /// NekoBox `sn://config` container.
 pub mod nekobox;
 /// A node held against the core's key tables.
@@ -44,6 +46,8 @@ pub mod node_snippet;
 /// OpenVPN `.ovpn` → mihomo `openvpn` node.
 pub mod ovpn;
 pub mod preset;
+/// Quantumult X node lines → mihomo nodes.
+pub mod quantumult_x;
 /// Dangling group members and string `alpn` — repaired at assembly.
 pub mod repair;
 /// 第二部分三期:规则清单的格式转换(AdGuard 是第一个实现,§十八 R3)。
@@ -57,6 +61,8 @@ pub mod share_link_export;
 /// sing-box outbound → mihomo node.
 pub mod singbox;
 pub mod subscription;
+/// Surge config (`[Proxy]` section) → mihomo nodes.
+pub mod surge;
 pub mod tun;
 /// Xray / v2ray outbound → share link → the link parser.
 pub(crate) mod xray_outbound;

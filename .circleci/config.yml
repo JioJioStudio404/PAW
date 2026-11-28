@@ -254,7 +254,9 @@ jobs:
       - run:
           name: cargo deny check
           command: |
-            command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --locked
+            # 固定版本:不带版本时装最新版,cargo-deny 0.22 起要求 rustc >= 1.95,而 CI 用 1.92(MSRV)。
+            # 0.21.0 要求 rustc >= 1.89。升 CI 的 Rust 版本时再一起放开。
+            command -v cargo-deny >/dev/null 2>&1 || cargo install cargo-deny --version 0.21.0 --locked
             cargo deny --manifest-path apps/desktop/src-tauri/Cargo.toml check
       - save_cache:
           key: cargo-deny-v2-{{ checksum "/tmp/tool-cache-week" }}

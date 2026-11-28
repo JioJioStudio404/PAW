@@ -2,7 +2,7 @@
   "name": "jiojiopaw",
   "private": true,
   "license": "GPL-3.0-only",
-  "version": "1.25.0",
+  "version": "1.26.0",
   "type": "module",
   "packageManager": "pnpm@10.12.1",
   "scripts": {

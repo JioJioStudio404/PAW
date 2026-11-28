@@ -6,8 +6,8 @@
 
 **A desktop proxy client built on mihomo**
 
-[![Release](https://badgen.net/github/release/JioJioStudio404/JioJio-PAW?icon=github&color=cyan)](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest)
-[![Platform](https://badgen.net/badge/platform/Windows%20%7C%20macOS%20%7C%20Linux/08C)](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest)
+[![Release](https://badgen.net/github/release/JioJioStudio404/PAW?icon=github&color=cyan)](https://github.com/JioJioStudio404/PAW/releases/latest)
+[![Platform](https://badgen.net/badge/platform/Windows%20%7C%20macOS%20%7C%20Linux/08C)](https://github.com/JioJioStudio404/PAW/releases/latest)
 [![License](https://badgen.net/badge/license/GPL-3.0/blue)](LICENSE)
 
 [简体中文](README.md) | English
@@ -27,7 +27,7 @@ PAW started from Zephyr: I came across the open-source Zephyr project and, since
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest).
+Get the latest version from [Releases](https://github.com/JioJioStudio404/PAW/releases/latest).
 
 | System | Requirements | Recommended download |
 |:---|:---|:---|
@@ -87,9 +87,9 @@ For more, see Settings → User Guide inside the app.
 
 **Node types** (every type the mihomo core supports): Shadowsocks, ShadowsocksR, VMess, VLESS, Trojan, Hysteria, Hysteria2, TUIC, WireGuard, AnyTLS, SOCKS5, HTTP(S), Snell, SSH, Mieru, ShadowQUIC, GOST Relay, Sudoku, MASQUE, TrustTunnel, OpenVPN, Tailscale, ZeroTier, EasyTier.
 
-- **Subscription formats**: Clash / mihomo configurations (YAML), and lists of share links (plain or Base64).
+- **Subscription formats**: Clash / mihomo configurations (YAML), lists of share links (plain or Base64), and Surge configurations and Quantumult X nodes (only the nodes are taken; groups and rules come from PAW). When a provider restricts clients, PAW tries the identifiers of common clients in turn to fetch the subscription.
 - **Share links you can import directly**: `vmess://`, `vless://`, `ss://`, `ssr://`, `trojan://`, `hysteria2://` (`hy2://`), `hysteria://` (`hy://`), `tuic://`, `anytls://`, `wireguard://` (`wg://`), `socks5://`, `http://` / `https://`.
-- **Configuration files you can import**: sing-box / Xray JSON, SIP008, WireGuard (wg-quick) and OpenVPN (`.ovpn`) files, under “Nodes” → “Node groups”, several at once.
+- **Configuration files you can import**: sing-box / Xray JSON, SIP008, Surge configurations and Quantumult X nodes, WireGuard (wg-quick) and OpenVPN (`.ovpn`) files, under “Nodes” → “Node groups”, several at once.
 - Protocols the core does not recognise: if only some nodes of a subscription use them, those nodes are left out and the rest keep working; if all of them do, the subscription card says “Unsupported protocol”.
 
 ## FAQ
@@ -115,11 +115,11 @@ If it says “The subscription server certificate could not be verified”, clic
 
 ## Updates
 
-Check for and install new versions from the “Current version” row in Settings: when one is available it shows “New version x.y.z” and “Update now”, which downloads and installs it; your subscriptions and settings are kept. On Linux, the deb / rpm packages ask for administrator approval once while installing. New versions are also published on the [Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases) page, where you can download one and install it over the old version. The mihomo core and Geo data can be updated separately inside the app.
+Check for and install new versions from the “Current version” row in Settings: when one is available it shows “New version x.y.z” and “Update now”, which downloads and installs it; your subscriptions and settings are kept. On Linux, the deb / rpm packages ask for administrator approval once while installing. New versions are also published on the [Releases](https://github.com/JioJioStudio404/PAW/releases) page, where you can download one and install it over the old version. The mihomo core and Geo data can be updated separately inside the app.
 
 ## Verifying a download
 
-The [Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases) page lists the SHA-256 of every file. Compute the SHA-256 of your download and compare; if they match, the file is the original:
+The [Releases](https://github.com/JioJioStudio404/PAW/releases) page lists the SHA-256 of every file. Compute the SHA-256 of your download and compare; if they match, the file is the original:
 
 - Windows: `certutil -hashfile <file> SHA256`
 - macOS: `shasum -a 256 <file>`
@@ -129,8 +129,8 @@ Packages downloaded by the in-app updater carry a [minisign](https://github.com/
 
 ## Feedback
 
-- **Bugs and suggestions**: please open an [issue](https://github.com/JioJioStudio404/JioJio-PAW/issues).
-- **Security issues**: please do not open a public issue. Use [private vulnerability reporting](https://github.com/JioJioStudio404/JioJio-PAW/security/advisories/new) or email jiojio@jiojio.ai.
+- **Bugs and suggestions**: please open an [issue](https://github.com/JioJioStudio404/PAW/issues).
+- **Security issues**: please do not open a public issue. Use [private vulnerability reporting](https://github.com/JioJioStudio404/PAW/security/advisories/new) or email jiojio@jiojio.ai.
 - **Pull requests**: not accepted for now; this will be revisited based on issues and user feedback.
 
 ## Building from source

@@ -396,16 +396,13 @@ fn is_clash_profile(content: &str) -> bool {
 /// `U+FFFD`(同 CVR)。以前本地文件导入用 `read_to_string`,不是 UTF-8 直接报错。
 pub(crate) fn decode_profile_bytes(bytes: Vec<u8>) -> String {
     let utf16 = |rest: &[u8], big_endian: bool| -> String {
-        let units = rest
-            .chunks_exact(2)
-            .filter_map(|pair| <[u8; 2]>::try_from(pair).ok())
-            .map(|pair| {
-                if big_endian {
-                    u16::from_be_bytes(pair)
-                } else {
-                    u16::from_le_bytes(pair)
-                }
-            });
+        let units = rest.as_chunks::<2>().0.iter().map(|&pair| {
+            if big_endian {
+                u16::from_be_bytes(pair)
+            } else {
+                u16::from_le_bytes(pair)
+            }
+        });
         char::decode_utf16(units)
             .map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect()
@@ -2017,6 +2014,88 @@ mod v1_commit_tests {
         format!("http://127.0.0.1:{port}/sub")
     }
 
+    /// [`picky_airport`],但放行时回给定的内容(Surge 配置等),拒绝时回给定的状态与正文(可以很长)。
+    fn picky_airport_serving(
+        accept: &'static str,
+        accepted: String,
+        status: u16,
+        refusal: String,
+    ) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut buf = [0u8; 8192];
+                let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let ua = request
+                    .lines()
+                    .find_map(|l| l.strip_prefix("user-agent:"))
+                    .unwrap_or_default()
+                    .to_owned();
+                let (code, text) = if ua.contains(accept) {
+                    (200, accepted.as_str())
+                } else {
+                    (status, refusal.as_str())
+                };
+                let response = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+                let _ = std::io::Write::write_all(&mut stream, response.as_bytes());
+            }
+        });
+        format!("http://127.0.0.1:{port}/sub")
+    }
+
+    /// ⭐⭐ 只放行自家 App 与 iOS 客户端的机场(实测的形状):Clash 系与 Shadowrocket 都被拒,拒绝的正文是
+    /// 开着调试模式的长 JSON(一句提示 + 上万字节的调用栈)。以前按正文长度判断 ⇒ 不算「不认客户端」、
+    /// 不换标识;现在按那句提示判断 ⇒ 依次试到 Surge,拿到 Surge 配置,转出节点。
+    #[tokio::test]
+    async fn an_airport_that_only_serves_surge_is_reached_through_the_probe() {
+        let mut trace = String::new();
+        for i in 0..300 {
+            std::fmt::Write::write_fmt(
+                &mut trace,
+                format_args!("{{\"file\":\"/www/vendor/F{i}.php\",\"line\":{i}}},"),
+            )
+            .unwrap();
+        }
+        let refusal = format!(
+            "{{\n    \"message\": \"please use the official app\",\n    \"trace\": [{trace}{{}}]\n}}"
+        );
+        assert!(refusal.len() > 8 * 1024);
+        let surge = "[General]\nloglevel = notify\n[Proxy]\nA = trojan, 1.2.3.4, 443, password=p, sni=a.example.invalid\nB = anytls, 5.6.7.8, 443, password=q, sni=b.example.invalid\n[Rule]\nFINAL,DIRECT\n".to_owned();
+        let url = picky_airport_serving("surge", surge, 403, refusal);
+
+        let client = build_http_client_with_proxy(None, None, None, false).unwrap();
+        let err = fetch_once(client, url.clone())
+            .await
+            .err()
+            .expect("the default identity must be refused");
+        assert!(err.rejected, "{err}");
+        assert!(err.message.contains("please use the official app"), "{err}");
+
+        let (ua, body) = probe_client_identities(
+            "picky.yaml",
+            &ProbeRoute::Direct(None),
+            &url,
+            None,
+            false,
+            Duration::ZERO,
+        )
+        .await
+        .expect("Surge is accepted");
+        assert_eq!(
+            jiojiopaw_core::config::subscription::fake_client_family(&ua.unwrap()),
+            Some("surge")
+        );
+        let yaml = normalize_profile_body(decode_profile_bytes(body.bytes), None).unwrap();
+        let value: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
+        assert_eq!(value["proxies"].as_sequence().map(Vec::len), Some(2));
+    }
+
     /// ⭐⭐ 「蜂鸟畅享版」的形状:默认标识被拒(404「非法参数」)⇒ 认出这是「不认客户端」,
     /// 按顺序换标识,FlClash 拿到真的订阅。
     #[tokio::test]
@@ -2068,7 +2147,9 @@ mod v1_commit_tests {
                 "ClashMetaForAndroid",
                 "FlClash",
                 "Clash Party",
-                "Shadowrocket"
+                "Shadowrocket",
+                "Quantumult X",
+                "Surge"
             ]
         );
         assert!(probe_failure_note(&tried).contains("all refused"));

@@ -3,7 +3,7 @@
 //
 // Create ONE draft GitHub release and upload the signed publication set.
 //
-// ⭐ Releases go to the **public repository** `JioJioStudio404/JioJio-PAW`, which holds one source snapshot per
+// ⭐ Releases go to the **public repository** `JioJioStudio404/PAW`, which holds one source snapshot per
 // release plus the releases; development stays in the private repository. The updater reads the public
 // repository's latest release.
 //
@@ -17,6 +17,10 @@
 //      the manifest and the updater manifest `latest.json`, each with one .minisig —
 //      nothing more, nothing less. Release notes come from `release-notes/<tag>.md`
 //      (reviewed before publishing). (No network yet.)
+//   1b. Only `PUBLISHED_FILES` (release-config.js) go to the release page: the installers plus the two
+//      in-app update files (`latest.json` and the macOS `.tar.gz` it points at). Lite packages, the AppImage,
+//      the manifest and the `.minisig` files stay CI artifacts. Every download address in `latest.json`
+//      must be a published file. (No network yet.)
 //   2. The tag lives in the **source** repository — the tag pipeline is the proof. The public
 //      repository holds one source snapshot per release (`export-snapshot.js`): its `main` must be
 //      exactly this release's snapshot (same tree, computed here from the tagged commit), and the
@@ -27,8 +31,8 @@
 //   4. Create the draft: draft=true, body = the release notes, no generated notes (the public
 //      repository has no commits to generate them from). Nothing is ever published here — the
 //      project owner publishes the draft by hand.
-//   5. Upload every file.
-//   6. Read the asset list back: names and byte sizes must equal the local set exactly
+//   5. Upload the published files.
+//   6. Read the asset list back: names and byte sizes must equal the published set exactly
 //      (this replaces the old workflow's `fail_on_unmatched_files`).
 //
 // Usage:
@@ -40,7 +44,7 @@ import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { snapshotTree } from './export-snapshot.js';
-import { PUBLIC_REPOSITORY } from './release-config.js';
+import { PUBLIC_REPOSITORY, PUBLISHED_FILES } from './release-config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
@@ -83,6 +87,28 @@ export function localPublicationSet(directory) {
 }
 
 /**
+ * Gate 1b: what goes on the release page — `PUBLISHED_FILES` out of the verified set. The lite packages, the
+ * AppImage, release-manifest.json and the `.minisig` files are still built, signed and checked (gate 1), but not
+ * published. Every download address in `latest.json` must point at a published file, or "Update now" would fail.
+ * @param {{name: string, bytes: number, path: string}[]} files the verified set from gate 1
+ * @returns {{name: string, bytes: number, path: string}[]}
+ */
+export function publishedSubset(files) {
+  const missing = PUBLISHED_FILES.filter((name) => !files.some((file) => file.name === name));
+  if (missing.length > 0) throw new Error(`files to publish are not in the signed set: [${missing.join(', ')}]`);
+  const latest = files.find((file) => file.name === UPDATER_MANIFEST);
+  /** @type {{platforms?: Record<string, {url?: string}>}} */
+  const manifest = JSON.parse(readFileSync(/** @type {{path: string}} */ (latest).path, 'utf8'));
+  const unpublished = Object.entries(manifest.platforms ?? {})
+    .map(([key, entry]) => `${key} → ${String(entry?.url ?? '').split('/').pop()}`)
+    .filter((line) => !PUBLISHED_FILES.includes(line.split(' → ')[1]));
+  if (unpublished.length > 0) {
+    throw new Error(`${UPDATER_MANIFEST} points at files that are not published: ${unpublished.join(', ')}`);
+  }
+  return files.filter((file) => PUBLISHED_FILES.includes(file.name));
+}
+
+/**
  * ⭐ `triggeredBy` = 触发本流水线的标签
  * (`CIRCLE_TAG`):它在源码仓库上,这就是「标签已存在」的证明(gate 2)。`notes` = 发布说明正文
  * (`release-notes/<tag>.md`)。
@@ -104,7 +130,8 @@ export async function publish({ tag, directory, token, fetchImpl, snapshot, trig
     throw new Error(`release notes for ${tag} are empty — write release-notes/${tag}.md`);
   }
   if (!token) throw new Error('GITHUB_RELEASE_TOKEN is unavailable — is the jjp-release-publish context attached?');
-  const files = localPublicationSet(directory); // gate 1, before any network call
+  // gates 1 and 1b, before any network call: the whole signed set is there; only PUBLISHED_FILES go up
+  const files = publishedSubset(localPublicationSet(directory));
 
   const headers = {
     Authorization: `Bearer ${token}`,
@@ -205,13 +232,24 @@ export async function publish({ tag, directory, token, fetchImpl, snapshot, trig
 async function selfTest() {
   const directory = mkdtempSync(resolve(tmpdir(), 'jiojiopaw-publish-'));
   try {
-    const artifacts = ['a.exe', 'b.dmg'].map((name) => ({ name }));
-    writeFileSync(resolve(directory, 'release-manifest.json'), JSON.stringify({ schema: 1, artifacts }));
-    for (const name of ['a.exe', 'b.dmg', UPDATER_MANIFEST]) writeFileSync(resolve(directory, name), `payload:${name}`);
-    for (const name of ['a.exe', 'b.dmg', 'release-manifest.json', UPDATER_MANIFEST]) {
+    // 真名:发布页只认 PUBLISHED_FILES;再带一个精简版,证明它照常核对、但不上传
+    const LITE = 'jiojiopaw-windows-amd64-lite.exe';
+    const DMG = 'jiojiopaw-darwin-arm64-full.dmg';
+    const installers = PUBLISHED_FILES.filter((name) => name !== UPDATER_MANIFEST);
+    const writeManifest = (/** @type {string[]} */ names) =>
+      writeFileSync(resolve(directory, 'release-manifest.json'), JSON.stringify({ schema: 1, artifacts: names.map((name) => ({ name })) }));
+    const writeUpdater = (/** @type {string[]} */ names) =>
+      writeFileSync(resolve(directory, UPDATER_MANIFEST), JSON.stringify({
+        version: '1.2.3',
+        platforms: Object.fromEntries(names.map((name, i) => [`p${i}`, { url: `https://x/releases/download/v1.2.3/${name}`, signature: 's' }])),
+      }));
+    writeManifest([...installers, LITE]);
+    for (const name of [...installers, LITE]) writeFileSync(resolve(directory, name), `payload:${name}`);
+    writeUpdater(['jiojiopaw-windows-amd64-full.exe', 'jiojiopaw-darwin-arm64-full.tar.gz']);
+    for (const name of [...installers, LITE, 'release-manifest.json', UPDATER_MANIFEST]) {
       writeFileSync(resolve(directory, `${name}.minisig`), `sig:${name}`);
     }
-    const expectedAssets = 8;
+    const expectedAssets = PUBLISHED_FILES.length;
     const notes = '## PAW v1.2.3\n\n- test';
 
     const TREE = 'tree-of-this-release';
@@ -277,6 +315,14 @@ async function selfTest() {
     const happy = run({});
     const outcome = await happy.result;
     if (outcome.assets !== expectedAssets) throw new Error('publish selfTest: happy path asset count');
+    // 只上传 PUBLISHED_FILES:没有精简版、产物清单与 .minisig
+    const uploadedNames = happy.github.calls
+      .filter((c) => c.method === 'POST' && c.url.includes('/assets?name='))
+      .map((c) => decodeURIComponent(c.url.split('name=')[1]))
+      .sort();
+    if (JSON.stringify(uploadedNames) !== JSON.stringify([...PUBLISHED_FILES].sort())) {
+      throw new Error(`publish selfTest: uploaded [${uploadedNames.join(', ')}] instead of PUBLISHED_FILES`);
+    }
     const create = happy.github.calls.find((c) => c.method === 'POST' && c.url.endsWith('/releases'));
     const body = create ? JSON.parse(String(create.body)) : null;
     if (!body || body.draft !== true) {
@@ -313,17 +359,33 @@ async function selfTest() {
     await mustFail('public repository empty', run({ noMain: true }).result, 'push the source snapshot first');
     await mustFail('no snapshot tree', run({}, 't', { snapshot: '' }).result, 'no snapshot tree');
 
-    rmSync(resolve(directory, 'b.dmg.minisig'));
+    rmSync(resolve(directory, `${DMG}.minisig`));
     const incomplete = run({});
-    await mustFail('missing signature', incomplete.result, 'missing: [b.dmg.minisig]');
+    await mustFail('missing signature', incomplete.result, `missing: [${DMG}.minisig]`);
     if (incomplete.github.calls.length > 0) {
       throw new Error('publish selfTest: the network was touched before the local set was verified');
     }
+    writeFileSync(resolve(directory, `${DMG}.minisig`), `sig:${DMG}`);
+    // 更新清单指向没发布的文件(AppImage)⇒ 用户「立即更新」会下载失败 ⇒ 不建草稿、不碰网络
+    writeUpdater(['jiojiopaw-windows-amd64-full.exe', 'jiojiopaw-linux-amd64-full.AppImage']);
+    const dangling = run({});
+    await mustFail('updater points at an unpublished file', dangling.result, 'points at files that are not published');
+    if (dangling.github.calls.length > 0) {
+      throw new Error('publish selfTest: the network was touched although latest.json points at an unpublished file');
+    }
+    writeUpdater(['jiojiopaw-windows-amd64-full.exe', 'jiojiopaw-darwin-arm64-full.tar.gz']);
+    // 要发布的文件不在签过名的产物里(没构建出来)⇒ 拒绝
+    writeManifest([...installers.filter((name) => name !== DMG), LITE]);
+    rmSync(resolve(directory, DMG));
+    rmSync(resolve(directory, `${DMG}.minisig`));
+    await mustFail('published file not built', run({}).result, `files to publish are not in the signed set: [${DMG}]`);
+    writeManifest([...installers, LITE]);
+    writeFileSync(resolve(directory, DMG), `payload:${DMG}`);
+    writeFileSync(resolve(directory, `${DMG}.minisig`), `sig:${DMG}`);
     // 更新清单是发布集的一部分
-    writeFileSync(resolve(directory, 'b.dmg.minisig'), 'sig:b.dmg');
     rmSync(resolve(directory, UPDATER_MANIFEST));
     await mustFail('missing updater manifest', run({}).result, `missing: [${UPDATER_MANIFEST}]`);
-    return 14;
+    return 16;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

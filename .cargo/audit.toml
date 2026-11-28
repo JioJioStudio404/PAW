@@ -41,6 +41,14 @@
 #     我们的 Windows 更新包是 NSIS .exe / .msi,不是 zip;下载的内容先过 minisign 验签才会处理。
 #   zip 9 于 2026-10-09 才发布、之后一周出了 5 个补丁版;等 tauri-plugin-updater 换到 zip >= 9
 #   时把直接依赖一起升上去,并删掉这三项。Track: rustsec.org/advisories/RUSTSEC-2026-0367 /0368 /0369
+# RUSTSEC-2026-0429 / 0545 / 0548(2026-11-27 加,维护者确认):同样是 zip < 9.0.5,同样两处来源都走不到 ——
+#   · 0429 `ZipArchive::extract` 遇到声明尺寸很大的符号链接条目会中止进程:我们不调用 `extract`(同上)。
+#   · 0545 AES 加密条目在数据提前结束时不校验认证码:两份 zip 都没开 AES(`aes-crypto`),
+#     锁文件里它们都不依赖 aes / pbkdf2 / hmac —— 加密条目根本读不出来。
+#   · 0548 `ZipStreamReader` 按本地头里的名字解压:我们与 tauri-plugin-updater 都不用 `ZipStreamReader`。
+#   tauri-plugin-updater 最新(含 3.0.0-alpha.3)仍是 zip ^4;它换到 zip >= 9 时与 0367–0369 一起删掉。
+#   计划:下个版本先把本应用的直接依赖从 zip 2.4.2 升到 9.x(zip 2 已不再维护)。
+#   Track: rustsec.org/advisories/RUSTSEC-2026-0429 /0545 /0548
 ignore = [
   "RUSTSEC-2024-0418",
   "RUSTSEC-2026-0194",
@@ -48,4 +56,7 @@ ignore = [
   "RUSTSEC-2026-0367",
   "RUSTSEC-2026-0368",
   "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0548",
 ]

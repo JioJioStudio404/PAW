@@ -39,7 +39,7 @@
     },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXkgQUM3Qjc1RURDM0FBMThBQQpSV1NxR0tyRDdYVjdyTkwremxRaU9GYTVmTGZKeFVBbFllT1NGUTZROCs5UnY3WTFmM3ZQc3BaOAo=",
-      "endpoints": ["https://github.com/JioJioStudio404/JioJio-PAW/releases/latest/download/latest.json"],
+      "endpoints": ["https://github.com/JioJioStudio404/PAW/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": {
         "installMode": "passive"

@@ -141,6 +141,41 @@ describe('弹窗组件', () => {
         expect(s.value).toBe(false);
     });
 
+    it('⭐ 判据 8:打开后焦点落在指定的输入框上,之后几帧也不被 × 抢走', async () => {
+        // happy-dom 不排版:offsetParent 恒为 null ⇒ 焦点陷阱把所有元素当成不可见、什么都不聚焦,
+        // 真机上「陷阱下一帧把焦点改到第一个可聚焦元素(×)」在这里复现不出来。按「挂在文档里 = 可见」模拟。
+        const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetParent');
+        Object.defineProperty(HTMLElement.prototype, 'offsetParent', {
+            configurable: true,
+            get() { return this.isConnected ? document.body : null; },
+        });
+        try {
+            void dialog.open({
+                title: 'F',
+                initialFocus: 'textarea.target',
+                body: (b) => { b.innerHTML = '<input class="first"><textarea class="target"></textarea>'; },
+                actions: [{ label: 'OK', value: 1 }],
+            });
+            for (let i = 0; i < 4; i += 1) await frame();
+            expect(document.querySelector('.dialog-close')).not.toBeNull();
+            expect(document.activeElement?.className).toBe('target');
+
+            // 没指定 ⇒ 第一个输入框(不是标题栏的 ×)
+            document.querySelector('.dialog-close').click();
+            await settle();
+            void dialog.open({
+                title: 'G',
+                body: (b) => { b.innerHTML = '<input class="first"><textarea class="target"></textarea>'; },
+                actions: [{ label: 'OK', value: 1 }],
+            });
+            for (let i = 0; i < 4; i += 1) await frame();
+            expect(document.activeElement?.className).toBe('first');
+        } finally {
+            if (desc) Object.defineProperty(HTMLElement.prototype, 'offsetParent', desc);
+            else delete HTMLElement.prototype.offsetParent;
+        }
+    });
+
     it('⭐ 判据 7:输入框改了输入 ⇒ 点外面 / Esc 不关;没改 ⇒ 关', async () => {
         let s = await track(dialog.prompt({ title: 'P', defaultValue: 'x' }));
         document.querySelector('.input-modal').value = 'y';

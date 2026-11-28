@@ -10,7 +10,7 @@
  */
 
 /** 名字(第一个 `/` 之前,小写)→ 家族。 */
-const FAMILY_BY_NAME = new Map(/** @type {Array<[string, 'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket']>} */ ([
+const FAMILY_BY_NAME = new Map(/** @type {Array<[string, 'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket' | 'quantumult-x' | 'surge']>} */ ([
     ['clash-verge', 'clash-verge'],
     ['mihomo.party', 'clash-party'],
     ['mihomo-party', 'clash-party'],
@@ -18,6 +18,13 @@ const FAMILY_BY_NAME = new Map(/** @type {Array<[string, 'clash-verge' | 'clash-
     ['shadowrocket', 'shadowrocket'],
     // 自动探测伪装可能把它记成订阅自己的标识(有的机场只认 Android 客户端)。
     ['clashmetaforandroid', 'clash-meta-android'],
+    // 只放行 iOS 客户端的机场:自动探测可能记成这两家(回的是它们的专有写法,后端只取节点)。
+    ['quantumult%20x', 'quantumult-x'],
+    ['quantumult x', 'quantumult-x'],
+    ['quantumult-x', 'quantumult-x'],
+    ['surge', 'surge'],
+    ['surge ios', 'surge'],
+    ['surge mac', 'surge'],
 ]));
 
 /**
@@ -28,7 +35,7 @@ const FAMILY_BY_NAME = new Map(/** @type {Array<[string, 'clash-verge' | 'clash-
  * ⭐ 按**第一个 `/` 之前的名字**(不分大小写)精确认 —— 与 Rust `fake_client_family` 同一条规则,
  * 两边都对着 `packages/shared/fixtures/fake-client-families.json` 测(以前两边规则不同)。
  * @param {string | null | undefined} ua
- * @returns {'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket' | null}
+ * @returns {'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket' | 'quantumult-x' | 'surge' | null}
  */
 export function fakeClientFamily(ua) {
     const name = String(ua || '').trim().toLowerCase().split('/')[0].trim();

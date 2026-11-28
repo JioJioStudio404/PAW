@@ -138,6 +138,8 @@ fn tai64n() -> [u8; 12] {
         })
         .unwrap_or(0);
     let mut stamp = now;
+    // 新工具链把 `fetch_update` 标为已改名(`try_update`);项目最低版本 1.92 还没有 `try_update`。
+    #[allow(deprecated)]
     let _ = LAST.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |last| {
         stamp = now.max(last.saturating_add(1));
         Some(stamp)

@@ -19,7 +19,7 @@ const FOCUSABLE =
 
 /**
  * @typedef {Object} FocusTrapHandle
- * @property {() => void} activate  Start trapping focus.
+ * @property {(focusTarget?: HTMLElement|null) => void} activate  Start trapping focus and focus `focusTarget` (default: first focusable).
  * @property {() => void} deactivate Stop trapping and restore previous focus.
  * @property {() => void} destroy    Deactivate + remove all listeners.
  */
@@ -82,13 +82,18 @@ export function createFocusTrap(container, options = {}) {
         });
     }
 
-    function activate() {
+    /**
+     * ⭐ 打开后的焦点只在这里设一次。调用方自己选好了要聚焦的元素 ⇒ 传进来;以前弹窗先聚焦
+     * 自己选的输入框,这里下一帧又聚焦「第一个可聚焦元素」(标题栏的 ×),把它覆盖了。
+     * @param {HTMLElement|null} [focusTarget] 要聚焦的元素(默认:options.initialFocus,再默认第一个可聚焦的)
+     */
+    function activate(focusTarget) {
         if (active) return;
         active = true;
         previousFocus = /** @type {HTMLElement|null} */ (document.activeElement);
         document.addEventListener('keydown', onKeyDown, true);
 
-        const target = options.initialFocus || getFocusableElements()[0];
+        const target = focusTarget || options.initialFocus || getFocusableElements()[0];
         if (target instanceof HTMLElement) {
             requestAnimationFrame(() => target.focus());
         }

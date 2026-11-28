@@ -1386,6 +1386,8 @@ async fn import_candidates(
 pub enum ConfigKind {
     Openvpn,
     Wireguard,
+    /// Surge 配置(`[Proxy]` 段)—— 也常叫 `.conf`。
+    Surge,
 }
 
 fn config_kind(text: &str) -> Option<ConfigKind> {
@@ -1393,6 +1395,8 @@ fn config_kind(text: &str) -> Option<ConfigKind> {
         Some(ConfigKind::Openvpn)
     } else if jiojiopaw_core::config::share_link::wireguard_conf_links(text).is_some() {
         Some(ConfigKind::Wireguard)
+    } else if jiojiopaw_core::config::surge::looks_like_surge(text) {
+        Some(ConfigKind::Surge)
     } else {
         None
     }
@@ -1485,6 +1489,7 @@ fn config_source(path: &std::path::Path) -> Result<ConfigSource, RejectReason> {
         .unwrap_or(match kind {
             ConfigKind::Openvpn => "OpenVPN",
             ConfigKind::Wireguard => "WireGuard",
+            ConfigKind::Surge => "Surge",
         })
         .to_owned();
     Ok(ConfigSource {
@@ -1533,6 +1538,15 @@ fn config_candidates(
                 )
                 .unwrap_or_default();
                 for mut candidate in jiojiopaw_core::config::share_link::parse_candidates(&links) {
+                    candidate.index = out.len() + 1;
+                    out.push(candidate);
+                }
+            }
+            ConfigKind::Surge => {
+                // 只取 [Proxy] 里的节点(名字用节点自己的,不用文件名),走同一道字段校验
+                for mut candidate in
+                    jiojiopaw_core::config::share_link::parse_candidates(&source.text)
+                {
                     candidate.index = out.len() + 1;
                     out.push(candidate);
                 }
@@ -1602,7 +1616,7 @@ fn summarize_config(path: &std::path::Path) -> ConfigFileSummary {
                 (plain.nodes, false)
             }
         }
-        ConfigKind::Wireguard => (
+        ConfigKind::Wireguard | ConfigKind::Surge => (
             config_candidates(std::slice::from_ref(&source), None)
                 .into_iter()
                 .map(|c| c.outcome)
@@ -1619,7 +1633,7 @@ fn summarize_config(path: &std::path::Path) -> ConfigFileSummary {
     }
 }
 
-/// ⭐ 按扩展名认「这是节点配置文件」:`.ovpn`、`.conf`(OpenVPN / WireGuard 都用)。
+/// ⭐ 按扩展名认「这是节点配置文件」:`.ovpn`、`.conf`(OpenVPN / WireGuard / Surge 都用)。
 /// 拖进窗口时据此分流到「导入节点」—— 订阅文件导入不再收它们(`IMPORT_FILE_EXTENSIONS`)。
 /// 认出具体种类仍按内容(`config_kind`)。
 pub(crate) fn is_config_file(path: &std::path::Path) -> bool {

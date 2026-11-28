@@ -24,7 +24,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PUBLIC_REPOSITORY } from './release-config.js';
+import { PUBLIC_REPOSITORY, PUBLISHED_FILES } from './release-config.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '../..');
@@ -32,7 +32,8 @@ export const UPDATER_MANIFEST = 'latest.json';
 
 /**
  * 插件的平台键 → 发布文件(完整版)。插件按本机的安装方式选键(`{os}-{arch}-{installer}`):
- * Linux 的 deb / rpm 用 pkexec 安装,AppImage 原地替换。
+ * Linux 的 deb / rpm 用 pkexec 安装。AppImage 不发布(`release-config.js` 的 `PUBLISHED_FILES`),
+ * 所以没有它的键 —— 每个键指向的文件都必须在发布页上。
  */
 export const UPDATER_TARGETS = Object.freeze({
   'windows-x86_64-nsis': 'jiojiopaw-windows-amd64-full.exe',
@@ -40,7 +41,6 @@ export const UPDATER_TARGETS = Object.freeze({
   'darwin-aarch64-app': 'jiojiopaw-darwin-arm64-full.tar.gz',
   'linux-x86_64-deb': 'jiojiopaw-linux-amd64-full.deb',
   'linux-x86_64-rpm': 'jiojiopaw-linux-amd64-full.rpm',
-  'linux-x86_64-appimage': 'jiojiopaw-linux-amd64-full.AppImage',
 });
 
 /**
@@ -118,6 +118,10 @@ function selfTest() {
         throw new Error(`updater manifest selfTest: signature of ${key} is not the base64 of its .minisig`);
       }
       if (name.includes('lite')) throw new Error('updater manifest selfTest: the updater must use full packages');
+    }
+    // 更新清单指向的每个文件都要发布到发布页上(没发布的 ⇒ 用户点「立即更新」下载失败)
+    for (const name of Object.values(UPDATER_TARGETS)) {
+      if (!PUBLISHED_FILES.includes(name)) throw new Error(`updater manifest selfTest: ${name} is not in PUBLISHED_FILES`);
     }
     mustFail('non-release tag', () => buildUpdaterManifest({ directory, tag: 'v1.2.3-x', pubDate: 'x' }), 'non-release tag');
     // 可信注释里的版本与标签不一致 / 没有版本 ⇒ 拒绝

@@ -251,9 +251,21 @@ function formatLastUpdated(timestamp, t) {
     const now = Math.floor(Date.now() / 1000);
     const diff = now - timestamp;
     if (diff < 60) return t.lastUpdatedJustNow || 'Just now';
-    if (diff < 3600) return (t.lastUpdatedMinutesAgo || '{m} min ago').replace('{m}', String(Math.floor(diff / 60)));
-    if (diff < 86400) return (t.lastUpdatedHoursAgo || '{h}h ago').replace('{h}', String(Math.floor(diff / 3600)));
-    return (t.lastUpdatedDaysAgo || '{d}d ago').replace('{d}', String(Math.floor(diff / 86400)));
+    if (diff < 3600) return (t.lastUpdatedMinutesAgo || '{m} min').replace('{m}', String(Math.floor(diff / 60)));
+    if (diff < 86400) return (t.lastUpdatedHoursAgo || '{h} hr').replace('{h}', String(Math.floor(diff / 3600)));
+    return (t.lastUpdatedDaysAgo || '{d} d').replace('{d}', String(Math.floor(diff / 86400)));
+}
+
+/**
+ * 本地时间「YYYY-MM-DD HH:mm」(订阅卡片更新时间的悬停提示)。
+ * @param {number | null | undefined} timestamp - Unix timestamp in seconds
+ * @returns {string}
+ */
+function localDateTime(timestamp) {
+    if (!timestamp) return '';
+    const d = new Date(timestamp * 1000);
+    const p = (/** @type {number} */ n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 /**
@@ -433,6 +445,9 @@ const UA_OPTIONS = [
     // 有的机场只放行 Android 客户端;自动探测成功时会记成这一项。
     { value: 'clash-meta-android', label: 'ClashMetaForAndroid' },
     { value: 'shadowrocket', label: 'Shadowrocket' },
+    // 只放行 iOS 客户端的机场;回的是它们的专有写法,后端只取其中的节点。
+    { value: 'quantumult-x', label: 'Quantumult X' },
+    { value: 'surge', label: 'Surge' },
     // 「自定义」以前只在全局下拉框里 —— 全局取消后挪到这里(机场要求特定标识时用)。
     { value: 'custom', label: 'Custom…', labelKey: 'uaCustom' },
 ];
@@ -701,7 +716,7 @@ async function showEditPanel(configInfo) {
 /**
  * Resolve a client family (from the per-subscription dropdown) to that client's full UA.
  * The backend builds each UA in the client's own format.
- * @param {string} family - 'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket' | ''
+ * @param {string} family - 'clash-verge' | 'clash-party' | 'flclash' | 'clash-meta-android' | 'shadowrocket' | 'quantumult-x' | 'surge' | ''
  * @returns {Promise<string | null>} Full UA, or null for 'Use Global'
  */
 async function resolvePerSubUA(family) {
@@ -710,6 +725,9 @@ async function resolvePerSubUA(family) {
     if (family === 'shadowrocket') return 'Shadowrocket';
     // 只存名字,版本由后端发请求时补(`normalize_fake_client_ua`)—— 版本号只在 Rust 一处。
     if (family === 'clash-meta-android') return 'ClashMetaForAndroid';
+    // 同样只存名字,完整标识由后端补(Rust `QUANTUMULT_X_UA` / `SURGE_UA`)。
+    if (family === 'quantumult-x') return 'Quantumult%20X';
+    if (family === 'surge') return 'Surge';
     // If the versions can't be fetched, store the bare legacy name: the backend turns it into
     // the real format with a known version on the way out (`normalize_fake_client_ua`).
     /** @type {Record<string, string>} */
@@ -1697,8 +1715,14 @@ export function initSubscriptionSettings({
                 // Host only — mask_url already strips the token (path/query).
                 const host = (configInfo.url_display || '').replace(/^[a-z]+:\/\//i, '').replace(/\/\*\*\*$/, '');
                 if (host) meta.appendChild(metaSpan(host, 'text-[var(--text-tertiary)]'));
-                if (host && hasTime) meta.appendChild(metaSpan('·', 'text-[var(--text-tertiary)] shrink-0'));
-                if (hasTime) meta.appendChild(metaSpan(lastUpdatedText, `${stalenessClass(configInfo.last_updated)} shrink-0`));
+                // ⭐ 更新时间靠右(与第一行的按钮、第三行的到期日同一条右边线),不再跟在地址后面 ——
+                // 地址长短不一,跟在后面时每张卡片的时间都在不同位置。悬停看具体时间。
+                if (hasTime) {
+                    const age = metaSpan(lastUpdatedText, `${stalenessClass(configInfo.last_updated)} shrink-0 ml-auto tabular-nums`);
+                    age.dataset.subAge = '';
+                    age.title = `${t.lastUpdated || 'Last updated'} ${localDateTime(configInfo.last_updated)}`;
+                    meta.appendChild(age);
+                }
             }
             // ⭐ 订阅文件 / 节点订阅卡的第二、三行 —— 协议分布,节点数,
             // 右下角日期。以前第二行写死「本地文件 / 节点订阅」,与分区标题重复,等于没有信息。

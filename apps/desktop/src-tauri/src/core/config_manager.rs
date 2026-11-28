@@ -1609,7 +1609,7 @@ pub(crate) async fn import_profile_from_path(
     if super::node_store::is_config_file(src) {
         // 后端报错一律英文(界面原样显示,中文只进运行日志)
         return Err(
-            "This is a node configuration file (OpenVPN / WireGuard) — import it on the Nodes page (Node groups tab)"
+            "This is a node configuration file (OpenVPN / WireGuard / Surge) — import it on the Nodes page (Node groups tab)"
                 .to_owned(),
         );
     }

@@ -242,7 +242,7 @@ export const GUIDE_EN = [
                 name: 'Edit subscription settings',
                 steps: [
                     'Right-click a subscription card and choose “Edit”.',
-                    'In “Edit subscription”, change the name, “Subscription URL”, “User-Agent”, the “Auto update” interval and “Ignore certificate errors when downloading”.',
+                    'In “Edit subscription”, change the name, “Subscription URL”, “User-Agent”, the “Auto update” interval and “Ignore certificate errors when downloading”. “User-Agent” defaults to “Auto”: when the provider does not accept the current client identifier, PAW tries the identifiers of common clients in turn and remembers the one that works for this subscription; you can also choose one or enter your own.',
                     'Click “Save”.',
                 ],
             },
@@ -313,8 +313,8 @@ export const GUIDE_EN = [
                 name: 'Import nodes',
                 steps: [
                     'On the “Node groups” tab, click the “Import” icon in the toolbar, or the “Import into group” icon on a group title.',
-                    'Paste share links (one per line, or a base64 subscription); a mihomo YAML, sing-box / Xray JSON snippet or the text of an .ovpn file also works.',
-                    'To import OpenVPN or WireGuard configuration files, use “Import config files” to choose them (several at once); for OpenVPN files that need an account, enter the username and password shared by the batch.',
+                    'Paste share links (one per line, or a base64 subscription); a mihomo YAML or sing-box / Xray JSON snippet, a Surge configuration or Quantumult X node lines, or the text of an .ovpn file also works.',
+                    'To import OpenVPN, WireGuard or Surge configuration files, use “Import config files” to choose them (several at once); for OpenVPN files that need an account, enter the username and password shared by the batch.',
                     'Click “Import”; the dialog lists each entry as imported, duplicate or rejected.',
                 ],
             },

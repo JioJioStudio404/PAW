@@ -2655,6 +2655,29 @@ pub fn parse_candidates_fetched(text: &str, fetched: FetchedKeys) -> Vec<ImportC
     if let Some(links) = sip008_links(text).or_else(|| wireguard_conf_links(text)) {
         return parse_candidates_fetched(&links, fetched);
     }
+    // ⭐ Surge 配置 / Quantumult X 节点行(只放行这两家的机场回的就是它们)⇒ 只取节点,走同一道字段校验。
+    // Surge 要在片段之前认:它的第一行 `[General]` 会被当成 JSON 数组。
+    if let Some(candidates) = super::surge::surge_candidates(text)
+        .or_else(|| super::quantumult_x::quantumult_x_candidates(text))
+    {
+        return candidates
+            .into_iter()
+            .map(|c| {
+                let outcome = vetted(c.outcome, &c.scheme);
+                let ignored = if outcome.is_ok() {
+                    c.ignored
+                } else {
+                    Vec::new()
+                };
+                ImportCandidate {
+                    index: c.index,
+                    scheme: c.scheme,
+                    outcome,
+                    ignored,
+                }
+            })
+            .collect();
+    }
     if let Some(snippet) = super::node_snippet::snippet_candidates(text) {
         return snippet
             .into_iter()

@@ -57,10 +57,8 @@ pub fn decode_hex(s: &str) -> Result<[u8; SECRET_LEN], SvcInternalError> {
         return Err(bad_key("ipc.key must be 64 hex chars"));
     }
     let mut out = [0u8; SECRET_LEN];
-    for (dst, chunk) in out.iter_mut().zip(bytes.chunks_exact(2)) {
-        let &[hi_c, lo_c] = chunk else {
-            return Err(bad_key("ipc.key odd hex")); // chunks_exact(2) 保证不可达
-        };
+    // 长度已核对为偶数 ⇒ 按两字节一组切,不会有剩余
+    for (dst, &[hi_c, lo_c]) in out.iter_mut().zip(bytes.as_chunks::<2>().0) {
         let (Ok(hi), Ok(lo)) = (hex_nibble(hi_c), hex_nibble(lo_c)) else {
             return Err(bad_key("ipc.key non-hex char"));
         };

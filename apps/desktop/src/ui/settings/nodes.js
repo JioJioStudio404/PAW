@@ -2209,7 +2209,7 @@ export function initNodesPanel({
         let resultsEl = null;
         /**
          * ⭐ 刚选中的一批配置文件(OpenVPN / WireGuard;路径留在后端,这里只有 id 与每个文件的概况)。
-         * @type {{ pick_id: string, files: Array<{ file: string, kind: 'openvpn'|'wireguard'|null, nodes: number, needs_credentials: boolean, reason: any }> } | null}
+         * @type {{ pick_id: string, files: Array<{ file: string, kind: 'openvpn'|'wireguard'|'surge'|null, nodes: number, needs_credentials: boolean, reason: any }> } | null}
          */
         let configPick = null;
         /** @type {HTMLElement|null} */
@@ -2250,7 +2250,7 @@ export function initNodesPanel({
                 const row = document.createElement('div');
                 row.className = 'text-xs text-[var(--text-secondary)] truncate';
                 const parts = [f.file];
-                if (f.kind) parts.push(f.kind === 'openvpn' ? 'OpenVPN' : 'WireGuard');
+                if (f.kind) parts.push(({ openvpn: 'OpenVPN', wireguard: 'WireGuard', surge: 'Surge' })[f.kind] || f.kind);
                 if (f.nodes > 0) parts.push((t2.configFileNodes || '{nodes} nodes').replace('{nodes}', String(f.nodes)));
                 if (f.needs_credentials) parts.push(t2.ovpnNeedsAccount || 'needs a username and password');
                 if (f.reason) parts.push(describeRejectReason(f.reason, t2));

@@ -63,6 +63,14 @@ pub fn clash_meta_android_ua(version: &str) -> String {
     format!("ClashMetaForAndroid/{}.Meta", bare_version(version))
 }
 
+/// Quantumult X 的标识:`Quantumult%20X/{version}`(空格写成 `%20`,面板按这个片段认)。
+/// 机场回的是 QX 专有节点写法,由 [`super::quantumult_x`] 转换。只用于探测与编辑面板。
+pub const QUANTUMULT_X_UA: &str = "Quantumult%20X/1.5.2";
+
+/// Surge 的标识:`Surge iOS/{build}`(面板按 `surge` 片段认)。机场回的是 Surge 配置,
+/// 由 [`super::surge`] 取其中的节点。只用于探测与编辑面板。
+pub const SURGE_UA: &str = "Surge iOS/3374";
+
 /// ⭐ 一个客户端标识属于哪家客户端(自动探测时用来跳过「刚被拒的那一家」)。
 ///
 /// ⭐ 按**第一个 `/` 之前的名字**(不分大小写)精确认 —— 与前端 `fakeClientFamily` 同一条
@@ -78,6 +86,8 @@ pub fn fake_client_family(ua: &str) -> Option<&'static str> {
         "flclash" => Some("flclash"),
         "shadowrocket" => Some("shadowrocket"),
         "clashmetaforandroid" => Some("clash-meta-android"),
+        "quantumult%20x" | "quantumult x" | "quantumult-x" => Some("quantumult-x"),
+        "surge" | "surge ios" | "surge mac" => Some("surge"),
         _ => None,
     }
 }
@@ -91,14 +101,19 @@ pub fn fake_client_label(family: &str) -> &'static str {
         "flclash" => "FlClash",
         "clash-party" => "Clash Party",
         "shadowrocket" => "Shadowrocket",
+        "quantumult-x" => "Quantumult X",
+        "surge" => "Surge",
         _ => "custom",
     }
 }
 
 /// ⭐ 被机场拒绝时依次换用的客户端标识(不含刚被拒的那一家;没设标识 = 默认的 Clash Verge)。
 ///
-/// 顺序:Clash 系优先 —— 拿到的 YAML 带分组 / 规则 / DNS,信息最全;Shadowrocket 最后(它拿到的
-/// 多半是节点链接)。实测依据:「蜂鸟畅享版」只放行 ClashMetaForAndroid / FlClash / Shadowrocket。
+/// 顺序:Clash 系优先 —— 拿到的 YAML 带分组 / 规则 / DNS,信息最全;然后 Shadowrocket(拿到的
+/// 多半是节点链接);最后 Quantumult X、Surge —— 只放行这两家的机场,回的是它们的专有写法
+/// (PAW 只取其中的节点)。QX 在前:它带 VLESS,Surge 不带。
+/// 实测依据:「蜂鸟畅享版」只放行 ClashMetaForAndroid / FlClash / Shadowrocket;另一家面板只放行
+/// 自家 App 与 Shadowrocket / Quantumult X / Surge。
 #[must_use]
 pub fn probe_user_agents(current: Option<&str>) -> Vec<String> {
     let current_family = current
@@ -113,6 +128,8 @@ pub fn probe_user_agents(current: Option<&str>) -> Vec<String> {
         ("flclash", flclash_ua(FALLBACK_FLCLASH_VERSION)),
         ("clash-party", clash_party_ua(FALLBACK_CLASH_PARTY_VERSION)),
         ("shadowrocket", "Shadowrocket".to_owned()),
+        ("quantumult-x", QUANTUMULT_X_UA.to_owned()),
+        ("surge", SURGE_UA.to_owned()),
     ]
     .into_iter()
     .filter(|(family, _)| Some(*family) != current_family)
@@ -130,11 +147,80 @@ pub const REJECTION_BODY_MAX: usize = 512;
 /// ⭐ 这个 HTTP 失败像不像「机场不认这个客户端」。
 /// ⭐ 正文像限流 / 临时封禁(很多面板回的是 403 + 一句「请求过于频繁」)⇒ 不算 ——
 /// 换标识重试只会多打几次,还可能把这条订阅的伪装永久改掉。
+///
+/// ⭐ 正文是 JSON 报错、带 `message` / `msg` / `error` 时,**按那句提示判断**,不按整个正文的长度:
+/// 面板开着调试模式时,一句「请使用某某 App 获取订阅」后面跟着上万字节的调用栈,按正文长度会被当成
+/// 「不是不认客户端」,于是不换标识、直接报下载失败。长网页 / CDN 拦截页取不到提示 ⇒ 照旧按正文判断。
 #[must_use]
 pub fn is_client_rejection(status: u16, body: &[u8]) -> bool {
-    REJECTION_STATUSES.contains(&status)
-        && body.len() <= REJECTION_BODY_MAX
-        && !looks_rate_limited(&String::from_utf8_lossy(body))
+    if !REJECTION_STATUSES.contains(&status) {
+        return false;
+    }
+    match rejection_message(body) {
+        Some(message) => message.len() <= REJECTION_BODY_MAX && !looks_rate_limited(&message),
+        None => {
+            body.len() <= REJECTION_BODY_MAX && !looks_rate_limited(&String::from_utf8_lossy(body))
+        }
+    }
+}
+
+/// JSON 报错里那句提示:正文是 JSON 对象时,取**开头**第一个 `message` / `msg` / `error` 字段的字符串值
+/// (按 JSON 规则解开 `\uXXXX` 等转义)。⚠ 失败响应只读了前几 KiB,整份 JSON 可能被截断 ⇒ 不整体解析,
+/// 只从开头找这个字段。不是 JSON、找不到、值不是字符串或为空 ⇒ `None`。
+#[must_use]
+pub fn rejection_message(body: &[u8]) -> Option<String> {
+    const KEYS: [&str; 3] = ["message", "msg", "error"];
+    let text = String::from_utf8_lossy(body);
+    let t = text.trim_start_matches('\u{feff}').trim_start();
+    if !t.starts_with('{') {
+        return None;
+    }
+    // 只看开头一段:字段在调用栈之前,也免得在长正文里误认嵌套对象里的同名字段。
+    let head: String = t.chars().take(4096).collect();
+    let mut best: Option<(usize, String)> = None;
+    for key in KEYS {
+        let pattern = format!("\"{key}\"");
+        let Some(pos) = head.find(&pattern) else {
+            continue;
+        };
+        if best.as_ref().is_some_and(|(p, _)| *p < pos) {
+            continue;
+        }
+        let Some(after) = head.get(pos + pattern.len()..).map(str::trim_start) else {
+            continue;
+        };
+        let Some(value) = after.strip_prefix(':').map(str::trim_start) else {
+            continue;
+        };
+        let Some(literal) = json_string_literal(value) else {
+            continue;
+        };
+        let Ok(message) = serde_json::from_str::<String>(literal) else {
+            continue;
+        };
+        let message = message.trim().to_owned();
+        if !message.is_empty() {
+            best = Some((pos, message));
+        }
+    }
+    best.map(|(_, message)| message)
+}
+
+/// `"…"` 开头的 JSON 字符串字面量(含两端引号、转义原样);不是字符串或没闭合 ⇒ `None`。
+fn json_string_literal(s: &str) -> Option<&str> {
+    if !s.starts_with('"') {
+        return None;
+    }
+    let mut escaped = false;
+    for (i, c) in s.char_indices().skip(1) {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '"' => return s.get(..=i),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// ⭐ 一句短提示像不像「限流 / 稍后再试」(与「不认这个客户端」是两回事)。
@@ -177,9 +263,11 @@ pub fn is_probe_worthy_body(text: &str) -> bool {
 }
 
 /// 被拒响应里那句短提示(给错误信息与日志),一行、最多 40 个字;网页不取。
+/// JSON 报错取 `message` 等字段(解开转义)—— 缩进排版的 JSON 第一行只有 `{`。
 #[must_use]
 pub fn rejection_hint(body: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(body);
+    let message = rejection_message(body);
+    let text = message.unwrap_or_else(|| String::from_utf8_lossy(body).into_owned());
     let t = text.trim_start_matches('\u{feff}').trim();
     if t.is_empty() || t.starts_with('<') {
         return None;
@@ -238,6 +326,9 @@ pub fn normalize_fake_client_ua(ua: &str) -> String {
         // ⭐ 订阅编辑面板选「ClashMetaForAndroid」只存名字,版本由这里补 —— 版本号只此一份
         // (以前前端另写死了一份 `2.11.13`)。带了版本的(自动探测记下的)原样不动。
         "ClashMetaForAndroid" if version.is_none() => clash_meta_android_ua(FALLBACK_CMFA_VERSION),
+        // 编辑面板选 Quantumult X / Surge 也只存名字,完整标识只在这里一份。
+        "Quantumult%20X" if version.is_none() => QUANTUMULT_X_UA.to_owned(),
+        "Surge" if version.is_none() => SURGE_UA.to_owned(),
         _ => ua.to_owned(),
     }
 }
@@ -1001,6 +1092,102 @@ mod tests {
         }
     }
 
+    /// JSON 字符串字面量,非 ASCII 字符写成 `\uXXXX` 转义(面板默认这样输出中文)。
+    fn json_escaped(s: &str) -> String {
+        let mut out = String::from('"');
+        for c in s.chars() {
+            if c.is_ascii() {
+                out.push(c);
+            } else {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push(char::from(92));
+                    out.push('u');
+                    out.push_str(&format!("{unit:04x}"));
+                }
+            }
+        }
+        out.push('"');
+        out
+    }
+
+    /// 面板开着调试模式时的 403:一句提示(中文转义成 `\uXXXX`)+ 很长的调用栈,缩进排版。
+    fn debug_json_403(message_literal: &str) -> String {
+        let mut trace = String::new();
+        for i in 0..200 {
+            std::fmt::Write::write_fmt(
+                &mut trace,
+                format_args!("        {{\"file\": \"/www/app/vendor/pkg/F{i}.php\", \"line\": {i}, \"function\": \"handle\"}},\n"),
+            )
+            .unwrap();
+        }
+        format!(
+            "{{\n    \"message\": {message_literal},\n    \"exception\": \"Symfony\\\\Component\\\\HttpKernel\\\\Exception\\\\HttpException\",\n    \"trace\": [\n{trace}    ]\n}}"
+        )
+    }
+
+    /// ⭐ JSON 报错按「那句提示」判断:正文再长(调用栈)、再被截断(只读前几 KiB),只要提示短、
+    /// 不是限流,就算「不认这个客户端」;报错里显示解开转义后的那句话,不是 `{`。
+    #[test]
+    fn a_long_json_refusal_with_a_short_message_triggers_probing() {
+        // 「请使用「某某加速」App 获取订阅」
+        let body = debug_json_403(&json_escaped("请使用「某某加速」App 获取订阅"));
+        assert!(
+            body.len() > 8 * 1024,
+            "the fixture must be far longer than REJECTION_BODY_MAX"
+        );
+        // 夹具里的中文确实是转义写法(与面板默认输出一致),不是原字
+        assert!(body.contains(&format!("{}u8bf7", char::from(92))));
+        assert!(!body.contains('请'));
+        let truncated = &body.as_bytes()[..4100];
+        for b in [body.as_bytes(), truncated] {
+            assert!(is_client_rejection(403, b));
+            assert_eq!(
+                rejection_message(b).as_deref(),
+                Some("请使用「某某加速」App 获取订阅")
+            );
+            assert_eq!(
+                rejection_hint(b).as_deref(),
+                Some("请使用「某某加速」App 获取订阅")
+            );
+        }
+        // 其他常见字段名、嵌套在 error 里的 message、一行的紧凑写法
+        let compact = format!("{{\"msg\":{},\"data\":null}}", json_escaped("非法参数"));
+        assert!(is_client_rejection(403, compact.as_bytes()));
+        assert_eq!(
+            rejection_hint(compact.as_bytes()).as_deref(),
+            Some("非法参数")
+        );
+        assert_eq!(
+            rejection_message(br#"{"error":{"code":403,"message":"client not allowed"}}"#)
+                .as_deref(),
+            Some("client not allowed")
+        );
+        // 状态码不对仍然不算
+        assert!(!is_client_rejection(500, body.as_bytes()));
+    }
+
+    /// ⭐ 放宽只对「取得到短提示的 JSON」:提示是限流、提示本身太长、取不到提示的长正文 —— 都不算。
+    #[test]
+    fn a_long_body_without_a_usable_message_still_does_not_trigger_probing() {
+        let limited = debug_json_403(r#""Too Many Requests, please retry later""#);
+        assert!(!is_client_rejection(403, limited.as_bytes()));
+        let chinese_limited = debug_json_403(&json_escaped("请求过于频繁"));
+        assert!(!is_client_rejection(403, chinese_limited.as_bytes()));
+        let long_message = debug_json_403(&format!("\"{}\"", "x".repeat(REJECTION_BODY_MAX + 1)));
+        assert!(!is_client_rejection(403, long_message.as_bytes()));
+        let page = format!(
+            "<!DOCTYPE html><html><body>{}</body></html>",
+            "blocked ".repeat(200)
+        );
+        assert!(!is_client_rejection(403, page.as_bytes()));
+        assert_eq!(rejection_message(page.as_bytes()), None);
+        let no_message = debug_json_403(r#""""#);
+        assert!(!is_client_rejection(403, no_message.as_bytes()));
+        assert_eq!(rejection_message(b"not json"), None);
+        assert_eq!(rejection_message(br#"{"message": 42}"#), None);
+    }
+
     /// ⭐ 限流 / 临时封禁的短提示(常见是 403)不算「不认这个客户端」,也不算「200 但不是订阅」。
     #[test]
     fn a_rate_limit_message_is_not_a_client_refusal() {
@@ -1033,7 +1220,9 @@ mod tests {
                 "clash-meta-android",
                 "flclash",
                 "clash-party",
-                "shadowrocket"
+                "shadowrocket",
+                "quantumult-x",
+                "surge"
             ],
             "没设标识 = 默认的 Clash Verge,被拒后不再试它"
         );
@@ -1043,9 +1232,28 @@ mod tests {
                 "clash-verge",
                 "clash-meta-android",
                 "clash-party",
-                "shadowrocket"
+                "shadowrocket",
+                "quantumult-x",
+                "surge"
             ]
         );
+        // 刚被拒的是 Surge ⇒ 不再试它;QX 照试
+        assert_eq!(
+            families(Some(SURGE_UA)),
+            [
+                "clash-verge",
+                "clash-meta-android",
+                "flclash",
+                "clash-party",
+                "shadowrocket",
+                "quantumult-x"
+            ]
+        );
+        assert_eq!(fake_client_family(QUANTUMULT_X_UA), Some("quantumult-x"));
+        assert_eq!(fake_client_family("Surge Mac/2470"), Some("surge"));
+        assert_eq!(normalize_fake_client_ua("Quantumult%20X"), QUANTUMULT_X_UA);
+        assert_eq!(normalize_fake_client_ua("Surge"), SURGE_UA);
+        assert_eq!(normalize_fake_client_ua("Surge iOS/3000"), "Surge iOS/3000");
         assert_eq!(fake_client_family(&flclash_ua("1.0")), Some("flclash"));
         assert_eq!(
             fake_client_family("ClashMetaForAndroid/2.11.13.Meta"),
@@ -1058,8 +1266,8 @@ mod tests {
         assert_eq!(fake_client_family("my-custom-ua/1"), None);
         assert_eq!(
             families(Some("my-custom-ua/1")).len(),
-            5,
-            "自定义标识被拒 ⇒ 五家都试"
+            7,
+            "自定义标识被拒 ⇒ 七家都试"
         );
     }
 

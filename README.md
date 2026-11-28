@@ -6,8 +6,8 @@
 
 **基于 mihomo 内核的桌面代理客户端**
 
-[![Release](https://badgen.net/github/release/JioJioStudio404/JioJio-PAW?icon=github&color=cyan)](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest)
-[![Platform](https://badgen.net/badge/platform/Windows%20%7C%20macOS%20%7C%20Linux/08C)](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest)
+[![Release](https://badgen.net/github/release/JioJioStudio404/PAW?icon=github&color=cyan)](https://github.com/JioJioStudio404/PAW/releases/latest)
+[![Platform](https://badgen.net/badge/platform/Windows%20%7C%20macOS%20%7C%20Linux/08C)](https://github.com/JioJioStudio404/PAW/releases/latest)
 [![License](https://badgen.net/badge/license/GPL-3.0/blue)](LICENSE)
 
 简体中文 | [English](README_en.md)
@@ -27,7 +27,7 @@
 
 ## 下载
 
-前往 [Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases/latest) 下载最新版本。
+前往 [Releases](https://github.com/JioJioStudio404/PAW/releases/latest) 下载最新版本。
 
 | 系统 | 要求 | 推荐下载 |
 |:---|:---|:---|
@@ -87,9 +87,9 @@
 
 **节点类型**（即 mihomo 内核支持的全部类型）：Shadowsocks、ShadowsocksR、VMess、VLESS、Trojan、Hysteria、Hysteria2、TUIC、WireGuard、AnyTLS、SOCKS5、HTTP(S)、Snell、SSH、Mieru、ShadowQUIC、GOST Relay、Sudoku、MASQUE、TrustTunnel、OpenVPN、Tailscale、ZeroTier、EasyTier。
 
-- **订阅格式**：Clash / mihomo 配置（YAML），以及分享链接列表（明文或 Base64）。
+- **订阅格式**：Clash / mihomo 配置（YAML）、分享链接列表（明文或 Base64），以及 Surge 配置与 Quantumult X 节点（只取其中的节点，分组与规则用 PAW 的）。机场限制客户端时，PAW 会依次换用常见客户端的标识获取订阅。
 - **可直接导入的分享链接**：`vmess://`、`vless://`、`ss://`、`ssr://`、`trojan://`、`hysteria2://`（`hy2://`）、`hysteria://`（`hy://`）、`tuic://`、`anytls://`、`wireguard://`（`wg://`）、`socks5://`、`http://` / `https://`。
-- **可导入的配置文件**：sing-box / Xray 的 JSON 配置、SIP008、WireGuard（wg-quick）与 OpenVPN（`.ovpn`）配置文件，在「节点组合 → 节点分组」中导入，可批量。
+- **可导入的配置文件**：sing-box / Xray 的 JSON 配置、SIP008、Surge 配置与 Quantumult X 节点、WireGuard（wg-quick）与 OpenVPN（`.ovpn`）配置文件，在「节点组合 → 节点分组」中导入，可批量。
 - 订阅中有内核不认识的协议时：只有部分节点如此，这些节点会被去掉，其余照常可用；全部如此，订阅卡片标出「协议不受支持」。
 
 ## 常见问题
@@ -115,11 +115,11 @@ TUN 需要一个以系统权限运行的组件。点击「安装并开启」（�
 
 ## 更新
 
-在「系统设置」的「当前版本」一行检查并安装新版本：有新版本时显示「新版本 x.y.z」与「立即更新」，点击后自动下载并安装，订阅与设置会保留；Linux 的 deb / rpm 安装时会请求一次管理员授权。新版本同时发布在 [Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases) 页面，也可以下载后覆盖安装。mihomo 内核与 Geo 数据可在应用内单独更新。
+在「系统设置」的「当前版本」一行检查并安装新版本：有新版本时显示「新版本 x.y.z」与「立即更新」，点击后自动下载并安装，订阅与设置会保留；Linux 的 deb / rpm 安装时会请求一次管理员授权。新版本同时发布在 [Releases](https://github.com/JioJioStudio404/PAW/releases) 页面，也可以下载后覆盖安装。mihomo 内核与 Geo 数据可在应用内单独更新。
 
 ## 校验下载
 
-[Releases](https://github.com/JioJioStudio404/JioJio-PAW/releases) 页面每个文件旁都列出了 SHA-256。下载后计算文件的 SHA-256 与之对照，一致即为原版文件：
+[Releases](https://github.com/JioJioStudio404/PAW/releases) 页面每个文件旁都列出了 SHA-256。下载后计算文件的 SHA-256 与之对照，一致即为原版文件：
 
 - Windows：`certutil -hashfile <文件> SHA256`
 - macOS：`shasum -a 256 <文件>`
@@ -129,8 +129,8 @@ TUN 需要一个以系统权限运行的组件。点击「安装并开启」（�
 
 ## 反馈
 
-- **问题与建议**：请提 [Issue](https://github.com/JioJioStudio404/JioJio-PAW/issues)。
-- **安全问题**：请不要公开提 Issue，通过[私密漏洞报告](https://github.com/JioJioStudio404/JioJio-PAW/security/advisories/new)提交，或发邮件到 jiojio@jiojio.ai。
+- **问题与建议**：请提 [Issue](https://github.com/JioJioStudio404/PAW/issues)。
+- **安全问题**：请不要公开提 Issue，通过[私密漏洞报告](https://github.com/JioJioStudio404/PAW/security/advisories/new)提交，或发邮件到 jiojio@jiojio.ai。
 - **Pull Request**：暂不接受；之后会根据 Issue 与用户反馈再决定。
 
 ## 从源码构建

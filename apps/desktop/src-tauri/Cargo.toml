@@ -1,6 +1,6 @@
 [package]
 name = "jiojiopaw"
-version = "1.25.0"
+version = "1.26.0"
 description = "A desktop proxy client built on mihomo"
 license = "GPL-3.0-only"
 authors = ["JioJioStudio <jiojio@jiojio.ai>"]

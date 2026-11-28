@@ -342,3 +342,44 @@ describe('订阅管理页的区块拖动排序', () => {
         expect(sectionSortable()).toBeUndefined();
     });
 });
+
+describe('订阅链接卡片:更新时间靠右,不带「前」', () => {
+    /** @type {string} */
+    let langBefore;
+    beforeEach(() => {
+        sortables.length = 0;
+        state.calls = [];
+        const now = Math.floor(Date.now() / 1000);
+        state.configs = [
+            { name: 'link1.yaml', url_display: 'https://s.invalid/***', last_updated: now - 22 * 86400 - 60 },
+            { name: 'link2.yaml', url_display: 'https://a-much-longer-host-name.invalid/***', last_updated: now - 3 * 3600 - 60 },
+            ...CONFIGS.filter((c) => c.name !== 'link1.yaml'),
+        ];
+        state.groupOrder = ['G1', 'G2'];
+        appStore.set('subCollapsedSections', []);
+        langBefore = appStore.get('currentLang');
+        appStore.set('currentLang', 'zh');
+    });
+    afterEach(() => {
+        appStore.set('currentLang', langBefore);
+        document.body.innerHTML = '';
+    });
+
+    it('⭐ 时间在第二行最右边(地址长短不影响位置),写「22 天」「3 小时」,悬停是「上次更新」+ 具体时间', async () => {
+        await setup();
+        const zh = /** @type {any} */ (translations).zh;
+        /** @param {string} name */
+        const age = (name) => /** @type {HTMLElement} */ (document.querySelector(`[data-config-name="${name}"] [data-sub-age]`));
+        for (const [name, text] of [['link1.yaml', '22 天'], ['link2.yaml', '3 小时']]) {
+            const el = age(name);
+            expect(el.textContent).toBe(text);
+            expect(el.textContent).not.toContain('前');
+            // 靠右:是这一行的最后一个、自己往右推;地址与时间之间不再有「·」
+            expect(el.classList.contains('ml-auto')).toBe(true);
+            expect(el.parentElement?.lastElementChild).toBe(el);
+            expect([...(el.parentElement?.children || [])].map((c) => c.textContent)).not.toContain('·');
+            expect(el.title.startsWith(zh.lastUpdated)).toBe(true);
+            expect(el.title).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+        }
+    });
+});

@@ -7074,6 +7074,78 @@ mod node_validation_tests {
         }
     }
 
+    /// ⭐ Surge 配置与 Quantumult X 节点行转出的每一种节点,交给真内核 `mihomo -t` 都必须通过 ——
+    /// 转换器写出了内核不认的字段名或取值,这里就红。
+    #[test]
+    fn every_surge_and_quantumult_x_shape_passes_the_real_core() {
+        use base64::Engine as _;
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let uuid = "11111111-2222-3333-4444-555555555555";
+        let reality_key = "Z84J2IelR9ch3k8VtlVhhs5ycBUlXA7wHBWcBrjqnAw";
+        let wg_key = b64(&[7_u8; 32]);
+        let ss2022_key = b64(&[9_u8; 16]);
+        let surge = format!(
+            "[Proxy]\n\
+             ss-obfs = ss, s.example.com, 8388, encrypt-method=chacha20-ietf-poly1305, password=pw, obfs=http, obfs-host=a.example.com\n\
+             ss-2022 = ss, s.example.com, 8389, encrypt-method=2022-blake3-aes-128-gcm, password={ss2022_key}\n\
+             ss-stls = ss, s.example.com, 443, encrypt-method=aes-128-gcm, password=pw, shadow-tls-password=stp, shadow-tls-sni=www.apple.com, shadow-tls-version=3\n\
+             vmess-ws = vmess, v.example.com, 443, username={uuid}, ws=true, ws-path=/ray, ws-headers=Host:h.example.com, tls=true, sni=v.example.com\n\
+             trojan = trojan, t.example.com, 443, password=pw, sni=t.example.com\n\
+             trojan-ws = trojan, t.example.com, 443, password=pw, sni=t.example.com, ws=true, ws-path=/tj\n\
+             hy2 = hysteria2, h.example.com, 443, password=pw, sni=h.example.com, download-bandwidth=200, port-hopping=\"20000-30000;40000\", port-hopping-interval=30, salamander-password=op\n\
+             anytls = anytls, a.example.com, 443, password=pw, sni=a.example.com, skip-cert-verify=true\n\
+             socks = socks5, k.example.com, 1080, u, p\n\
+             socks-tls = socks5-tls, k.example.com, 1443, username=u, password=p, skip-cert-verify=true\n\
+             https = https, p.example.com, 443, username=u, password=p, sni=p.example.com\n\
+             snell = snell, n.example.com, 9000, psk=sk, version=3, obfs=tls, obfs-host=b.example.com\n\
+             snell4 = snell, n.example.com, 9001, psk=sk, version=4, obfs=http, obfs-host=b.example.com\n\
+             snell1 = snell, n.example.com, 9002, psk=sk\n\
+             tuic5 = tuic-v5, q.example.com, 443, uuid={uuid}, password=pw, alpn=h3, sni=q.example.com\n\
+             tuic4 = tuic, q.example.com, 443, token=tk, sni=q.example.com\n\
+             ssh = ssh, x.example.com, 22, username=u, password=p\n\
+             wg = wireguard, section-name=Home\n\
+             \n\
+             [WireGuard Home]\n\
+             private-key = {wg_key}\n\
+             self-ip = 10.0.0.2\n\
+             mtu = 1280\n\
+             peer = (public-key = {wg_key}, allowed-ips = \"0.0.0.0/0, ::/0\", endpoint = w.example.com:51820, keepalive = 25, client-id = 1/2/3)\n"
+        );
+        let qx = format!(
+            "shadowsocks=s.example.com:8388, method=aes-256-gcm, password=pw, obfs=http, obfs-host=a.example.com, tag=qx-ss-obfs\n\
+             shadowsocks=s.example.com:443, method=aes-128-gcm, password=pw, obfs=wss, obfs-host=c.example.com, obfs-uri=/ws, tag=qx-ss-wss\n\
+             shadowsocks=r.example.com:443, method=aes-256-cfb, password=pw, ssr-protocol=auth_aes128_md5, ssr-protocol-param=1:x, obfs=tls1.2_ticket_auth, obfs-host=p.example.com, tag=qx-ssr\n\
+             vmess=v.example.com:443, method=chacha20-ietf-poly1305, password={uuid}, obfs=wss, obfs-host=c.example.com, obfs-uri=/ray, tag=qx-vmess-wss\n\
+             vmess=v.example.com:80, method=none, password={uuid}, obfs=http, obfs-host=h.example.com, obfs-uri=/p, tag=qx-vmess-http\n\
+             vmess=v.example.com:443, method=aes-128-gcm, password={uuid}, obfs=over-tls, tls-host=v.example.com, tag=qx-vmess-tls\n\
+             vless=r.example.com:443, method=none, password={uuid}, obfs=over-tls, tls-host=www.apple.com, reality-base64-pubkey={reality_key}, reality-hex-shortid=6ba85179e30d4fc2, vless-flow=xtls-rprx-vision, tag=qx-vless-reality\n\
+             vless=w.example.com:443, method=none, password={uuid}, obfs=wss, obfs-host=w.example.com, obfs-uri=/vl, tag=qx-vless-wss\n\
+             trojan=t.example.com:443, password=pw, over-tls=true, tls-host=t.example.com, tag=qx-trojan\n\
+             trojan=t.example.com:443, password=pw, obfs=wss, obfs-host=t.example.com, obfs-uri=/tj, tag=qx-trojan-wss\n\
+             anytls=a.example.com:443, password=pw, over-tls=true, tls-host=a.example.com, tls-verification=false, tag=qx-anytls\n\
+             socks5=k.example.com:1080, username=u, password=p, tag=qx-socks\n\
+             http=p.example.com:443, username=u, password=p, over-tls=true, tls-host=p.example.com, tag=qx-https\n"
+        );
+        let mut nodes = Vec::new();
+        for (text, expected) in [(surge.as_str(), 18), (qx.as_str(), 13)] {
+            let converted: Vec<serde_yaml::Value> =
+                jiojiopaw_core::config::share_link::parse_candidates(text)
+                    .into_iter()
+                    .map(|c| c.outcome.unwrap_or_else(|reason| panic!("{reason}")))
+                    .collect();
+            assert_eq!(converted.len(), expected);
+            nodes.extend(converted);
+        }
+        let verdicts = validate_nodes_blocking(&bundled_core(), &nodes).unwrap();
+        for (node, verdict) in nodes.iter().zip(verdicts) {
+            assert!(
+                verdict.is_none(),
+                "the core refused {:?}: {verdict:?}",
+                node.get("name")
+            );
+        }
+    }
+
     /// NekoBox `sn://config` for a plain-ASCII outbound (Kryo ASCII strings, little-endian ints).
     fn nekobox_link(json: &str) -> String {
         use base64::Engine as _;

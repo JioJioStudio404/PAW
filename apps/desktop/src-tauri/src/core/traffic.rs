@@ -383,7 +383,7 @@ pub fn is_pad_pixel(r: u8, g: u8, b: u8, a: u8) -> bool {
 /// the paw already fills 80.1 % of a 16 px canvas, so there is no room to scale it, and
 /// fading the whole icon makes the white body vanish on a light taskbar.
 pub fn apply_pulse(rgba: &mut [u8], gain: f32) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let [r, g, b, a] = [px.first(), px.get(1), px.get(2), px.get(3)].map(|v| *v.unwrap_or(&0));
         if !is_pad_pixel(r, g, b, a) {
             continue;
